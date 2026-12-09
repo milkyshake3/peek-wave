@@ -71,6 +71,14 @@ const MODAL_CSS_TEXT = `
   --peek-banner-border: rgba(255, 255, 255, 0.16);
   --peek-handle-color: rgba(255, 255, 255, 0.32);
   --peek-handle-hover: rgba(255, 255, 255, 0.78);
+  --peek-safe-dot: #d4d4d4;
+  --peek-warn: #f59e0b;
+  --peek-warn-bg: rgba(245, 158, 11, 0.14);
+  --peek-warn-border: rgba(245, 158, 11, 0.42);
+  --peek-danger: #ef4444;
+  --peek-danger-bg: rgba(239, 68, 68, 0.14);
+  --peek-danger-border: rgba(239, 68, 68, 0.45);
+  --peek-gate-surface: rgba(16, 16, 16, 0.98);
 }
 
 :host([data-theme="light"]) {
@@ -106,6 +114,14 @@ const MODAL_CSS_TEXT = `
   --peek-banner-border: rgba(0, 0, 0, 0.12);
   --peek-handle-color: rgba(0, 0, 0, 0.28);
   --peek-handle-hover: rgba(0, 0, 0, 0.70);
+  --peek-safe-dot: #404040;
+  --peek-warn: #b45309;
+  --peek-warn-bg: rgba(217, 119, 6, 0.12);
+  --peek-warn-border: rgba(180, 83, 9, 0.38);
+  --peek-danger: #dc2626;
+  --peek-danger-bg: rgba(220, 38, 38, 0.10);
+  --peek-danger-border: rgba(220, 38, 38, 0.40);
+  --peek-gate-surface: rgba(252, 252, 252, 0.98);
 }
 
 @media (prefers-color-scheme: light) {
@@ -143,6 +159,14 @@ const MODAL_CSS_TEXT = `
     --peek-banner-border: rgba(0, 0, 0, 0.12);
     --peek-handle-color: rgba(0, 0, 0, 0.28);
     --peek-handle-hover: rgba(0, 0, 0, 0.70);
+    --peek-safe-dot: #404040;
+    --peek-warn: #b45309;
+    --peek-warn-bg: rgba(217, 119, 6, 0.12);
+    --peek-warn-border: rgba(180, 83, 9, 0.38);
+    --peek-danger: #dc2626;
+    --peek-danger-bg: rgba(220, 38, 38, 0.10);
+    --peek-danger-border: rgba(220, 38, 38, 0.40);
+    --peek-gate-surface: rgba(252, 252, 252, 0.98);
   }
 }
 
@@ -656,6 +680,327 @@ const MODAL_CSS_TEXT = `
 }
 
 /* --------------------------------------------------------------------------
+   6b. Security Shield Pill, Popover, Resolving Overlay & Interstitial Gate
+   -------------------------------------------------------------------------- */
+.peek-wave-btn-shield {
+  width: 24px !important;
+  height: 24px !important;
+  border-radius: 6px !important;
+  flex-shrink: 0 !important;
+  position: relative !important;
+  color: var(--peek-text-muted, #a3a3a3) !important;
+  border: 1px solid transparent !important;
+}
+
+.peek-wave-btn-shield svg {
+  width: 13px !important;
+  height: 13px !important;
+}
+
+.peek-wave-btn-shield.is-safe {
+  color: var(--peek-text-primary, #ffffff) !important;
+}
+
+.peek-wave-btn-shield.is-caution {
+  color: var(--peek-warn, #f59e0b) !important;
+  background: var(--peek-warn-bg, rgba(245, 158, 11, 0.14)) !important;
+  border-color: var(--peek-warn-border, rgba(245, 158, 11, 0.42)) !important;
+}
+
+.peek-wave-btn-shield.is-danger {
+  color: var(--peek-danger, #ef4444) !important;
+  background: var(--peek-danger-bg, rgba(239, 68, 68, 0.14)) !important;
+  border-color: var(--peek-danger-border, rgba(239, 68, 68, 0.45)) !important;
+}
+
+.peek-wave-btn-shield.hidden {
+  display: none !important;
+}
+
+.peek-wave-shield-dot {
+  position: absolute !important;
+  top: 3px !important;
+  right: 3px !important;
+  width: 5px !important;
+  height: 5px !important;
+  border-radius: 50% !important;
+  background: var(--peek-safe-dot, #d4d4d4) !important;
+  pointer-events: none !important;
+}
+
+.peek-wave-btn-shield.is-caution .peek-wave-shield-dot {
+  background: var(--peek-warn, #f59e0b) !important;
+}
+
+.peek-wave-btn-shield.is-danger .peek-wave-shield-dot {
+  background: var(--peek-danger, #ef4444) !important;
+}
+
+.peek-wave-shield-popover {
+  position: absolute !important;
+  top: 8px !important;
+  left: 10px !important;
+  width: min(330px, calc(100% - 20px)) !important;
+  z-index: 8 !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 8px !important;
+  padding: 12px !important;
+  border-radius: 10px !important;
+  background: var(--peek-banner-bg, rgba(12, 12, 12, 0.96)) !important;
+  border: 1px solid var(--peek-banner-border, rgba(255, 255, 255, 0.16)) !important;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45) !important;
+}
+
+.peek-wave-shield-popover.hidden {
+  display: none !important;
+}
+
+.peek-wave-shield-popover-head {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 8px !important;
+}
+
+.peek-wave-shield-verdict {
+  font-size: 12px !important;
+  font-weight: 700 !important;
+  color: var(--peek-text-primary, #ffffff) !important;
+}
+
+.peek-wave-shield-verdict.is-caution {
+  color: var(--peek-warn, #f59e0b) !important;
+}
+
+.peek-wave-shield-verdict.is-danger {
+  color: var(--peek-danger, #ef4444) !important;
+}
+
+.peek-wave-shield-url {
+  font-size: 11px !important;
+  color: var(--peek-text-muted, #a3a3a3) !important;
+  word-break: break-all !important;
+  user-select: text !important;
+  -webkit-user-select: text !important;
+  max-height: 54px !important;
+  overflow-y: auto !important;
+}
+
+.peek-wave-shield-meta-row {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 8px !important;
+  padding-top: 6px !important;
+  border-top: 1px solid var(--peek-header-border, rgba(255, 255, 255, 0.14)) !important;
+}
+
+.peek-wave-shield-meta-label {
+  font-size: 11.5px !important;
+  color: var(--peek-text-muted, #a3a3a3) !important;
+}
+
+.peek-wave-shield-meta-val {
+  font-size: 11.5px !important;
+  font-weight: 600 !important;
+  color: var(--peek-text-primary, #ffffff) !important;
+}
+
+.peek-wave-shield-flags {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 4px !important;
+}
+
+.peek-wave-shield-flags.hidden {
+  display: none !important;
+}
+
+.peek-wave-shield-flag-item {
+  font-size: 11px !important;
+  color: var(--peek-text-primary, #ffffff) !important;
+  padding: 4px 7px !important;
+  border-radius: 5px !important;
+  background: var(--peek-warn-bg, rgba(245, 158, 11, 0.14)) !important;
+  border: 1px solid var(--peek-warn-border, rgba(245, 158, 11, 0.42)) !important;
+}
+
+.peek-wave-shield-actions {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: flex-end !important;
+  gap: 6px !important;
+  padding-top: 4px !important;
+}
+
+.peek-wave-shield-action-btn {
+  padding: 4px 9px !important;
+  border-radius: 5px !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  cursor: pointer !important;
+  background: var(--peek-btn-hover, rgba(255, 255, 255, 0.11)) !important;
+  border: 1px solid var(--peek-header-border, rgba(255, 255, 255, 0.14)) !important;
+  color: var(--peek-text-primary, #ffffff) !important;
+}
+
+.peek-wave-shield-action-btn:hover {
+  border-color: var(--peek-domain-border, rgba(255, 255, 255, 0.35)) !important;
+}
+
+.peek-wave-resolving-overlay {
+  position: absolute !important;
+  inset: 0 !important;
+  z-index: 5 !important;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 10px !important;
+  padding: 24px !important;
+  background: var(--peek-iframe-bg, #080808) !important;
+}
+
+.peek-wave-resolving-overlay.hidden {
+  display: none !important;
+}
+
+.peek-wave-resolving-title {
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  color: var(--peek-text-primary, #ffffff) !important;
+}
+
+.peek-wave-resolving-sub {
+  font-size: 11.5px !important;
+  color: var(--peek-text-muted, #a3a3a3) !important;
+}
+
+.peek-wave-security-gate {
+  position: absolute !important;
+  inset: 0 !important;
+  z-index: 9 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  padding: 20px !important;
+  background: var(--peek-iframe-bg, #080808) !important;
+  overflow-y: auto !important;
+}
+
+.peek-wave-security-gate.hidden {
+  display: none !important;
+}
+
+.peek-wave-gate-card {
+  width: min(480px, 100%) !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 12px !important;
+  padding: 18px 20px !important;
+  border-radius: 12px !important;
+  background: var(--peek-gate-surface, rgba(16, 16, 16, 0.98)) !important;
+  border: 1px solid var(--peek-danger-border, rgba(239, 68, 68, 0.45)) !important;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45) !important;
+}
+
+.peek-wave-gate-badge {
+  display: inline-flex !important;
+  align-items: center !important;
+  align-self: flex-start !important;
+  padding: 3px 9px !important;
+  border-radius: 9999px !important;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  color: var(--peek-danger, #ef4444) !important;
+  background: var(--peek-danger-bg, rgba(239, 68, 68, 0.14)) !important;
+  border: 1px solid var(--peek-danger-border, rgba(239, 68, 68, 0.45)) !important;
+}
+
+.peek-wave-gate-title {
+  font-size: 15px !important;
+  font-weight: 700 !important;
+  color: var(--peek-text-primary, #ffffff) !important;
+}
+
+.peek-wave-gate-url {
+  padding: 8px 10px !important;
+  border-radius: 7px !important;
+  background: var(--peek-btn-hover, rgba(255, 255, 255, 0.11)) !important;
+  border: 1px solid var(--peek-header-border, rgba(255, 255, 255, 0.14)) !important;
+  font-size: 11.5px !important;
+  color: var(--peek-text-primary, #ffffff) !important;
+  word-break: break-all !important;
+  user-select: text !important;
+  -webkit-user-select: text !important;
+}
+
+.peek-wave-gate-flags {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 5px !important;
+}
+
+.peek-wave-gate-flag {
+  font-size: 12px !important;
+  color: var(--peek-text-primary, #ffffff) !important;
+  padding: 5px 8px !important;
+  border-radius: 6px !important;
+  background: var(--peek-danger-bg, rgba(239, 68, 68, 0.14)) !important;
+  border: 1px solid var(--peek-danger-border, rgba(239, 68, 68, 0.45)) !important;
+}
+
+.peek-wave-gate-actions {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  gap: 8px !important;
+  padding-top: 4px !important;
+}
+
+.peek-wave-gate-close {
+  background: var(--peek-accent, #ffffff) !important;
+  color: var(--peek-accent-contrast, #000000) !important;
+  padding: 7px 14px !important;
+  border-radius: 6px !important;
+  font-size: 12px !important;
+  font-weight: 700 !important;
+  cursor: pointer !important;
+}
+
+.peek-wave-gate-proceed {
+  background: transparent !important;
+  color: var(--peek-text-primary, #ffffff) !important;
+  border: 1px solid var(--peek-domain-border, rgba(255, 255, 255, 0.35)) !important;
+  padding: 7px 12px !important;
+  border-radius: 6px !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  cursor: pointer !important;
+}
+
+.peek-wave-gate-trust {
+  background: transparent !important;
+  color: var(--peek-text-muted, #a3a3a3) !important;
+  padding: 7px 10px !important;
+  border-radius: 6px !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  cursor: pointer !important;
+}
+
+.peek-wave-gate-close:hover {
+  opacity: 0.9 !important;
+}
+
+.peek-wave-gate-proceed:hover,
+.peek-wave-gate-trust:hover {
+  background: var(--peek-btn-hover, rgba(255, 255, 255, 0.11)) !important;
+  color: var(--peek-text-primary, #ffffff) !important;
+}
+
+/* --------------------------------------------------------------------------
    7. Keyframe Animations & Reduced Motion
    -------------------------------------------------------------------------- */
 @keyframes peek-fade-in {
@@ -765,8 +1110,23 @@ const DEFAULT_SETTINGS = {
   growAnimation: true,
   theme: 'dark', // 'dark' | 'light' | 'auto'
   disabledSites: [],
-  youtubeEmbedFallback: false
+  youtubeEmbedFallback: false,
+  securityShieldEnabled: true,
+  adBlockInPeek: true,
+  trustedSites: []
 };
+
+function resolveSecurityEngine() {
+  if (typeof PeekWaveSecurity !== 'undefined' && PeekWaveSecurity) return PeekWaveSecurity;
+  if (typeof globalThis !== 'undefined' && globalThis.PeekWaveSecurity) return globalThis.PeekWaveSecurity;
+  if (typeof window !== 'undefined' && window.PeekWaveSecurity) return window.PeekWaveSecurity;
+  if (typeof require === 'function') {
+    try { return require('../lib/security'); } catch {}
+  }
+  return null;
+}
+
+const SecurityEngine = resolveSecurityEngine();
 
 // Singleton active settings instance
 let activeSettings = { ...DEFAULT_SETTINGS };
@@ -897,6 +1257,67 @@ function isSiteDisabled(hostnameOrUrl, disabledSites) {
     return false;
   }
   return disabledSites.some((s) => normalizeHostname(s) === host);
+}
+
+/**
+ * Normalizes an array of trusted site hostnames/URLs (deduplicated, capped at 200).
+ * @param {Array<string>} sites
+ * @returns {string[]}
+ */
+function normalizeTrustedSites(sites) {
+  return normalizeDisabledSites(sites);
+}
+
+/**
+ * Records local-only shield activity metrics inside chrome.storage.local without using sendMessage.
+ * @param {object} chromeObj
+ * @param {{ linksInspected?: number, threatsWarned?: number, shortenersUnwrapped?: number, trackersStripped?: number }} delta
+ */
+function recordLocalShieldStat(chromeObj, delta) {
+  const localArea = chromeObj?.storage?.local;
+  if (!localArea || typeof localArea.get !== 'function' || typeof localArea.set !== 'function') return;
+  if (!delta || typeof delta !== 'object') return;
+  const incInspected = Number(delta.linksInspected) || 0;
+  const incWarned = Number(delta.threatsWarned) || 0;
+  const incUnwrapped = Number(delta.shortenersUnwrapped) || 0;
+  const incStripped = Number(delta.trackersStripped) || 0;
+  if (!incInspected && !incWarned && !incUnwrapped && !incStripped) return;
+
+  try {
+    const p = localArea.get(['shieldStats'], (res) => {
+      if (chromeObj?.runtime?.lastError) return;
+      const cur = (res && typeof res.shieldStats === 'object' && res.shieldStats) || {};
+      const nextStats = {
+        linksInspected: (Number(cur.linksInspected) || 0) + incInspected,
+        threatsWarned: (Number(cur.threatsWarned) || 0) + incWarned,
+        shortenersUnwrapped: (Number(cur.shortenersUnwrapped) || 0) + incUnwrapped,
+        trackersStripped: (Number(cur.trackersStripped) || 0) + incStripped
+      };
+      try {
+        const sp = localArea.set({ shieldStats: nextStats });
+        if (sp && typeof sp.catch === 'function') sp.catch(() => {});
+      } catch {}
+    });
+    if (p && typeof p.catch === 'function') p.catch(() => {});
+  } catch {}
+}
+
+/**
+ * Persists an updated trustedSites list to storage and active settings.
+ * @param {object} chromeObj
+ * @param {string[]} nextTrusted
+ */
+function persistTrustedSites(chromeObj, nextTrusted) {
+  const normalized = normalizeTrustedSites(nextTrusted);
+  activeSettings.trustedSites = normalized;
+  const area = chromeObj?.storage?.sync || chromeObj?.storage?.local;
+  if (area && typeof area.set === 'function') {
+    try {
+      const p = area.set({ trustedSites: normalized });
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    } catch {}
+  }
+  return normalized;
 }
 
 /**
@@ -1285,13 +1706,20 @@ function extractAnchorUrl(target, baseURI) {
     const rawHref = getAnchorRawHref(anchor);
     if (rawHref) {
       const unwrapped = unwrapForwarderAnchor(anchor, rawHref);
-      const effectiveHref = unwrapped || rawHref;
-      const cleanedHref = stripTrackingParameters(effectiveHref);
-      const details = parseUrlDetails(cleanedHref, baseURI);
+      const preCleanCandidate = unwrapped || rawHref;
+      const syncUnwrapped = SecurityEngine?.unwrapQueryRedirector?.(preCleanCandidate);
+      const effectiveHref = syncUnwrapped || preCleanCandidate;
+      const tracked = SecurityEngine?.stripTrackingParametersDetailed
+        ? SecurityEngine.stripTrackingParametersDetailed(effectiveHref)
+        : { url: stripTrackingParameters(effectiveHref), removedCount: 0 };
+      const details = parseUrlDetails(tracked.url, baseURI);
       if (details) {
         details.rawHref = rawHref;
         details.effectiveHref = effectiveHref;
         details.anchor = anchor;
+        details.anchorText = (anchor.textContent || '').trim().slice(0, 300);
+        details.strippedTrackingCount = tracked.removedCount || 0;
+        details.wasQueryUnwrapped = Boolean(syncUnwrapped);
       }
       return details;
     }
@@ -1384,6 +1812,25 @@ function teardownModal(win, options) {
     fallbackOpenHandler,
     fallbackDismissBtn,
     fallbackDismissHandler,
+    shieldBtn,
+    shieldClickHandler,
+    shieldPopover,
+    shieldToggleAdBtn,
+    shieldToggleAdHandler,
+    shieldTrustBtn,
+    shieldTrustHandler,
+    shieldCloseBtn,
+    shieldCloseHandler,
+    resolvingOverlay,
+    securityGate,
+    gateCloseBtn,
+    gateCloseHandler,
+    gateProceedBtn,
+    gateProceedHandler,
+    gateTrustBtn,
+    gateTrustHandler,
+    shieldPort,
+    shortenerTimeout,
     iframeLoadHandler,
     iframeErrorHandler,
     faviconErrorHandler,
@@ -1407,6 +1854,33 @@ function teardownModal(win, options) {
   // Step 2: Clear timers & UI listeners
   if (copyTimeout) clearTimeout(copyTimeout);
   if (loadingTimeout) clearTimeout(loadingTimeout);
+  if (shortenerTimeout) clearTimeout(shortenerTimeout);
+
+  if (shieldPort && typeof shieldPort.disconnect === 'function') {
+    try { shieldPort.disconnect(); } catch {}
+  }
+
+  if (shieldBtn && shieldClickHandler) {
+    shieldBtn.removeEventListener('click', shieldClickHandler);
+  }
+  if (shieldToggleAdBtn && shieldToggleAdHandler) {
+    shieldToggleAdBtn.removeEventListener('click', shieldToggleAdHandler);
+  }
+  if (shieldTrustBtn && shieldTrustHandler) {
+    shieldTrustBtn.removeEventListener('click', shieldTrustHandler);
+  }
+  if (shieldCloseBtn && shieldCloseHandler) {
+    shieldCloseBtn.removeEventListener('click', shieldCloseHandler);
+  }
+  if (gateCloseBtn && gateCloseHandler) {
+    gateCloseBtn.removeEventListener('click', gateCloseHandler);
+  }
+  if (gateProceedBtn && gateProceedHandler) {
+    gateProceedBtn.removeEventListener('click', gateProceedHandler);
+  }
+  if (gateTrustBtn && gateTrustHandler) {
+    gateTrustBtn.removeEventListener('click', gateTrustHandler);
+  }
 
   if (backdrop && backdropHandler) {
     backdrop.removeEventListener('click', backdropHandler);
@@ -1872,12 +2346,45 @@ function mountModal(arg0, arg1, arg2) {
     teardownModal(win, { resumeHostMedia: false });
   }
 
-  const cleanTargetUrl = stripTrackingParameters(targetUrl);
+  const syncParamUnwrapped = SecurityEngine?.unwrapQueryRedirector?.(targetUrl);
+  const effectiveInitialTarget = syncParamUnwrapped || targetUrl;
+  const trackedInfo = SecurityEngine?.stripTrackingParametersDetailed
+    ? SecurityEngine.stripTrackingParametersDetailed(effectiveInitialTarget)
+    : { url: stripTrackingParameters(effectiveInitialTarget), removedCount: 0 };
+  const cleanTargetUrl = trackedInfo.url;
+  const strippedTrackingCount = Number(options.strippedTrackingCount) || trackedInfo.removedCount || 0;
   const urlDetails = parseUrlDetails(cleanTargetUrl, doc.baseURI);
   if (!urlDetails) {
     resumeHostVideos(priorPausedHostVideos);
     return null;
   }
+
+  const chromeObj = options.chrome || win?.chrome || (typeof chrome !== 'undefined' ? chrome : null);
+  const securityShieldEnabled = options.securityShieldEnabled !== undefined
+    ? Boolean(options.securityShieldEnabled)
+    : (activeSettings.securityShieldEnabled !== false);
+  const adBlockEnabledSetting = options.adBlockInPeek !== undefined
+    ? Boolean(options.adBlockInPeek)
+    : (activeSettings.adBlockInPeek !== false);
+  const isOpaqueShortener = SecurityEngine
+    ? SecurityEngine.isShortenerHostname(urlDetails.hostname)
+    : (urlDetails.hostname === 't.co' || urlDetails.hostname.endsWith('.t.co'));
+  let securityReport = SecurityEngine
+    ? SecurityEngine.analyzeUrl(urlDetails.fullUrl, {
+        anchorText: options.anchorText || '',
+        trustedSites: activeSettings.trustedSites || []
+      })
+    : {
+        url: urlDetails.fullUrl,
+        hostname: urlDetails.hostname,
+        score: 0,
+        level: 'safe',
+        shouldGate: false,
+        trusted: false,
+        isShortener: isOpaqueShortener,
+        hops: [],
+        flags: []
+      };
 
   let hostHostname = '';
   try {
@@ -1916,6 +2423,9 @@ function mountModal(arg0, arg1, arg2) {
   let youtubeEmbedUrl = resolveYouTubeEmbedUrl(urlDetails.fullUrl);
   let isEmbedActive = Boolean(useEmbedFallback && youtubeEmbedUrl);
   const initialIframeSrc = isEmbedActive ? youtubeEmbedUrl : urlDetails.fullUrl;
+  const shouldPreResolveShortener = Boolean(isOpaqueShortener && chromeObj?.runtime?.sendMessage);
+  const shouldHoldForShortener = Boolean(shouldPreResolveShortener && securityShieldEnabled);
+  const shouldGateInitial = Boolean(securityShieldEnabled && securityReport?.shouldGate);
 
   // Step 1: Create host element and apply critical inline reset styles
   const hostElement = doc.createElement('peek-wave-container');
@@ -1991,14 +2501,33 @@ function mountModal(arg0, arg1, arg2) {
   const headerLeft = doc.createElement('div');
   headerLeft.className = 'peek-wave-header-left';
 
+  const shieldBtn = doc.createElement('button');
+  shieldBtn.type = 'button';
+  shieldBtn.className = 'peek-wave-btn peek-wave-btn-shield is-safe';
+  shieldBtn.title = 'Link Security & Peek Ad Shield';
+  shieldBtn.setAttribute('aria-label', 'Inspect link security and ad shield status');
+  shieldBtn.setAttribute('aria-expanded', 'false');
+  const shieldSvg = createSvgElement(doc, 'peek-icon-shield', [
+    { tag: 'path', attrs: { d: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z' } }
+  ]);
+  const shieldDot = doc.createElement('span');
+  shieldDot.className = 'peek-wave-shield-dot';
+  shieldDot.setAttribute('aria-hidden', 'true');
+  shieldBtn.appendChild(shieldSvg);
+  shieldBtn.appendChild(shieldDot);
+
   const favicon = doc.createElement('img');
   favicon.className = 'peek-wave-favicon';
-  favicon.src = resolveFaviconUrl(urlDetails, doc, win);
   favicon.alt = '';
   const faviconErrorHandler = () => {
     favicon.style.display = 'none';
   };
   favicon.addEventListener('error', faviconErrorHandler, { once: true });
+  if (!shouldHoldForShortener && !shouldGateInitial) {
+    favicon.src = resolveFaviconUrl(urlDetails, doc, win);
+  } else {
+    favicon.style.display = 'none';
+  }
 
   const domainSpan = doc.createElement('span');
   domainSpan.className = 'peek-wave-domain';
@@ -2016,6 +2545,7 @@ function mountModal(arg0, arg1, arg2) {
   const spinner = doc.createElement('div');
   spinner.className = 'peek-wave-loader-spinner';
 
+  headerLeft.appendChild(shieldBtn);
   headerLeft.appendChild(favicon);
   headerLeft.appendChild(domainSpan);
   headerLeft.appendChild(pathSpan);
@@ -2234,7 +2764,350 @@ function mountModal(arg0, arg1, arg2) {
   iframe.setAttribute('loading', 'eager');
   iframe.setAttribute('importance', 'high');
   iframe.setAttribute('referrerpolicy', 'origin-when-cross-origin');
-  iframe.src = initialIframeSrc;
+
+  // Security Shield Popover, Resolving Overlay & Interstitial Gate (programmatic DOM, zero innerHTML)
+  const shieldPopover = doc.createElement('div');
+  shieldPopover.className = 'peek-wave-shield-popover hidden';
+  shieldPopover.setAttribute('role', 'region');
+  shieldPopover.setAttribute('aria-label', 'Link security details');
+
+  const shieldPopHead = doc.createElement('div');
+  shieldPopHead.className = 'peek-wave-shield-popover-head';
+  const shieldVerdictEl = doc.createElement('span');
+  shieldVerdictEl.className = 'peek-wave-shield-verdict';
+  shieldVerdictEl.textContent = 'Verified locally';
+  const shieldCloseBtn = doc.createElement('button');
+  shieldCloseBtn.type = 'button';
+  shieldCloseBtn.className = 'peek-wave-fallback-dismiss';
+  shieldCloseBtn.setAttribute('aria-label', 'Close security details');
+  shieldCloseBtn.textContent = '×';
+  shieldPopHead.appendChild(shieldVerdictEl);
+  shieldPopHead.appendChild(shieldCloseBtn);
+
+  const shieldUrlEl = doc.createElement('div');
+  shieldUrlEl.className = 'peek-wave-shield-url';
+  shieldUrlEl.textContent = urlDetails.fullUrl;
+
+  const shieldFlagsBox = doc.createElement('div');
+  shieldFlagsBox.className = 'peek-wave-shield-flags hidden';
+
+  const shieldAdRow = doc.createElement('div');
+  shieldAdRow.className = 'peek-wave-shield-meta-row';
+  const shieldAdLabel = doc.createElement('span');
+  shieldAdLabel.className = 'peek-wave-shield-meta-label';
+  shieldAdLabel.textContent = 'Peek Ad & Tracker Shield';
+  const shieldAdVal = doc.createElement('span');
+  shieldAdVal.className = 'peek-wave-shield-meta-val';
+  shieldAdVal.textContent = adBlockEnabledSetting ? 'Active (Peek Only)' : 'Off';
+  shieldAdRow.appendChild(shieldAdLabel);
+  shieldAdRow.appendChild(shieldAdVal);
+
+  const shieldTrackRow = doc.createElement('div');
+  shieldTrackRow.className = 'peek-wave-shield-meta-row';
+  const shieldTrackLabel = doc.createElement('span');
+  shieldTrackLabel.className = 'peek-wave-shield-meta-label';
+  shieldTrackLabel.textContent = 'URL Tracking Params';
+  const shieldTrackVal = doc.createElement('span');
+  shieldTrackVal.className = 'peek-wave-shield-meta-val';
+  shieldTrackVal.textContent = `${strippedTrackingCount} stripped`;
+  shieldTrackRow.appendChild(shieldTrackLabel);
+  shieldTrackRow.appendChild(shieldTrackVal);
+
+  const shieldActionsRow = doc.createElement('div');
+  shieldActionsRow.className = 'peek-wave-shield-actions';
+  const shieldToggleAdBtn = doc.createElement('button');
+  shieldToggleAdBtn.type = 'button';
+  shieldToggleAdBtn.className = 'peek-wave-shield-action-btn peek-wave-shield-toggle-ad';
+  shieldToggleAdBtn.textContent = adBlockEnabledSetting ? 'Pause Ad Shield' : 'Enable Ad Shield';
+  const shieldTrustBtn = doc.createElement('button');
+  shieldTrustBtn.type = 'button';
+  shieldTrustBtn.className = 'peek-wave-shield-action-btn peek-wave-shield-trust-btn';
+  shieldTrustBtn.textContent = 'Trust Domain';
+  shieldActionsRow.appendChild(shieldToggleAdBtn);
+  shieldActionsRow.appendChild(shieldTrustBtn);
+
+  shieldPopover.appendChild(shieldPopHead);
+  shieldPopover.appendChild(shieldUrlEl);
+  shieldPopover.appendChild(shieldFlagsBox);
+  shieldPopover.appendChild(shieldAdRow);
+  shieldPopover.appendChild(shieldTrackRow);
+  shieldPopover.appendChild(shieldActionsRow);
+
+  // Shortener pre-flight resolving overlay
+  const resolvingOverlay = doc.createElement('div');
+  resolvingOverlay.className = 'peek-wave-resolving-overlay hidden';
+  const resolvingSpinner = doc.createElement('div');
+  resolvingSpinner.className = 'peek-wave-loader-spinner';
+  const resolvingTitle = doc.createElement('div');
+  resolvingTitle.className = 'peek-wave-resolving-title';
+  resolvingTitle.textContent = 'Inspecting shortened link…';
+  const resolvingSub = doc.createElement('div');
+  resolvingSub.className = 'peek-wave-resolving-sub';
+  resolvingSub.textContent = urlDetails.fullUrl;
+  resolvingOverlay.appendChild(resolvingSpinner);
+  resolvingOverlay.appendChild(resolvingTitle);
+  resolvingOverlay.appendChild(resolvingSub);
+
+  // High-Risk Interstitial Security Gate
+  const securityGate = doc.createElement('div');
+  securityGate.className = 'peek-wave-security-gate hidden';
+  securityGate.setAttribute('role', 'alertdialog');
+  securityGate.setAttribute('aria-label', 'Link security warning');
+
+  const gateCard = doc.createElement('div');
+  gateCard.className = 'peek-wave-gate-card';
+  const gateBadge = doc.createElement('span');
+  gateBadge.className = 'peek-wave-gate-badge';
+  gateBadge.textContent = 'Peek Wave Security Shield';
+  const gateTitle = doc.createElement('div');
+  gateTitle.className = 'peek-wave-gate-title';
+  gateTitle.textContent = 'Suspicious link blocked before loading';
+  const gateUrlBox = doc.createElement('div');
+  gateUrlBox.className = 'peek-wave-gate-url';
+  gateUrlBox.textContent = urlDetails.fullUrl;
+  const gateFlagsList = doc.createElement('div');
+  gateFlagsList.className = 'peek-wave-gate-flags';
+  const gateActions = doc.createElement('div');
+  gateActions.className = 'peek-wave-gate-actions';
+
+  const gateCloseBtn = doc.createElement('button');
+  gateCloseBtn.type = 'button';
+  gateCloseBtn.className = 'peek-wave-gate-close';
+  gateCloseBtn.textContent = 'Close Preview';
+
+  const gateProceedBtn = doc.createElement('button');
+  gateProceedBtn.type = 'button';
+  gateProceedBtn.className = 'peek-wave-gate-proceed';
+  gateProceedBtn.textContent = 'Preview Anyway (Strict Sandbox)';
+
+  const gateTrustBtn = doc.createElement('button');
+  gateTrustBtn.type = 'button';
+  gateTrustBtn.className = 'peek-wave-gate-trust';
+  gateTrustBtn.textContent = 'Trust Domain';
+
+  gateActions.appendChild(gateCloseBtn);
+  gateActions.appendChild(gateProceedBtn);
+  gateActions.appendChild(gateTrustBtn);
+
+  gateCard.appendChild(gateBadge);
+  gateCard.appendChild(gateTitle);
+  gateCard.appendChild(gateUrlBox);
+  gateCard.appendChild(gateFlagsList);
+  gateCard.appendChild(gateActions);
+  securityGate.appendChild(gateCard);
+
+  let adShieldActiveForModal = adBlockEnabledSetting;
+  let shieldPort = null;
+  let shortenerTimeout = null;
+  let resolvedHops = [];
+
+  const armPeekAdShield = (previewHostname, force = false) => {
+    if (!adShieldActiveForModal || !previewHostname) return;
+    if (shieldPort && typeof shieldPort.disconnect === 'function') {
+      try { shieldPort.disconnect(); } catch {}
+      shieldPort = null;
+    }
+    if (chromeObj?.runtime && typeof chromeObj.runtime.connect === 'function') {
+      try {
+        shieldPort = chromeObj.runtime.connect({ name: 'peek-wave-shield' });
+        if (currentModal) currentModal.shieldPort = shieldPort;
+        if (shieldPort && typeof shieldPort.postMessage === 'function') {
+          shieldPort.postMessage({
+            action: 'PEEK_SHIELD_START',
+            previewDomain: previewHostname,
+            hostDomain: hostHostname,
+            force: Boolean(force)
+          });
+        }
+      } catch {
+        shieldPort = null;
+      }
+    }
+  };
+
+  const disarmPeekAdShield = () => {
+    if (shieldPort && typeof shieldPort.disconnect === 'function') {
+      try { shieldPort.disconnect(); } catch {}
+    }
+    shieldPort = null;
+    if (currentModal) currentModal.shieldPort = null;
+  };
+
+  const renderShieldState = (report) => {
+    securityReport = report;
+    const level = report?.level || 'safe';
+    const isTrusted = Boolean(report?.trusted);
+    const effectiveLevel = (isTrusted && level === 'danger') ? 'safe' : level;
+
+    shieldBtn.classList.remove('is-safe', 'is-caution', 'is-danger');
+    shieldVerdictEl.classList.remove('is-caution', 'is-danger');
+
+    if (!securityShieldEnabled) {
+      shieldBtn.classList.add('is-safe');
+      shieldVerdictEl.textContent = 'Link Shield Off';
+    } else {
+      shieldBtn.classList.add(`is-${effectiveLevel}`);
+      if (effectiveLevel === 'caution') shieldVerdictEl.classList.add('is-caution');
+      if (effectiveLevel === 'danger') shieldVerdictEl.classList.add('is-danger');
+
+      if (isTrusted) {
+        shieldVerdictEl.textContent = 'Trusted Domain';
+      } else if (effectiveLevel === 'danger') {
+        shieldVerdictEl.textContent = `High Risk (${report.score}/100)`;
+      } else if (effectiveLevel === 'caution') {
+        shieldVerdictEl.textContent = `Caution (${report.score}/100)`;
+      } else {
+        shieldVerdictEl.textContent = 'Verified Locally (Safe)';
+      }
+    }
+
+    const hopsText = resolvedHops.length > 1 ? `\nUnwrapped: ${resolvedHops.join(' -> ')}` : '';
+    shieldUrlEl.textContent = urlDetails.fullUrl + hopsText;
+    shieldTrustBtn.textContent = isTrusted ? 'Remove Trust' : 'Trust Domain';
+    shieldAdVal.textContent = adShieldActiveForModal ? 'Active (Peek Only)' : 'Paused';
+    shieldToggleAdBtn.textContent = adShieldActiveForModal ? 'Pause Ad Shield' : 'Enable Ad Shield';
+
+    while (shieldFlagsBox.firstChild) {
+      shieldFlagsBox.removeChild(shieldFlagsBox.firstChild);
+    }
+    const flags = Array.isArray(report?.flags) ? report.flags : [];
+    if (flags.length === 0) {
+      shieldFlagsBox.classList.add('hidden');
+    } else {
+      shieldFlagsBox.classList.remove('hidden');
+      for (const fl of flags) {
+        const item = doc.createElement('div');
+        item.className = 'peek-wave-shield-flag-item';
+        item.textContent = fl.label;
+        shieldFlagsBox.appendChild(item);
+      }
+    }
+  };
+
+  const showSecurityGate = (report) => {
+    gateUrlBox.textContent = resolvedHops.length > 1
+      ? `${urlDetails.fullUrl} (from ${resolvedHops[0]})`
+      : urlDetails.fullUrl;
+    while (gateFlagsList.firstChild) {
+      gateFlagsList.removeChild(gateFlagsList.firstChild);
+    }
+    const flags = Array.isArray(report?.flags) ? report.flags : [];
+    for (const fl of flags) {
+      const row = doc.createElement('div');
+      row.className = 'peek-wave-gate-flag';
+      row.textContent = fl.label;
+      gateFlagsList.appendChild(row);
+    }
+    securityGate.classList.remove('hidden');
+  };
+
+  const hideSecurityGate = () => {
+    securityGate.classList.add('hidden');
+  };
+
+  const shieldClickHandler = (e) => {
+    e.stopPropagation();
+    const nextOpen = shieldPopover.classList.contains('hidden');
+    shieldPopover.classList.toggle('hidden', !nextOpen);
+    shieldBtn.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+  };
+  shieldBtn.addEventListener('click', shieldClickHandler);
+
+  const shieldCloseHandler = (e) => {
+    e.stopPropagation();
+    shieldPopover.classList.add('hidden');
+    shieldBtn.setAttribute('aria-expanded', 'false');
+  };
+  shieldCloseBtn.addEventListener('click', shieldCloseHandler);
+
+  const shieldToggleAdHandler = (e) => {
+    e.stopPropagation();
+    adShieldActiveForModal = !adShieldActiveForModal;
+    if (adShieldActiveForModal) {
+      armPeekAdShield(urlDetails.hostname, true);
+    } else {
+      disarmPeekAdShield();
+    }
+    renderShieldState(securityReport);
+  };
+  shieldToggleAdBtn.addEventListener('click', shieldToggleAdHandler);
+
+  const shieldTrustHandler = (e) => {
+    e.stopPropagation();
+    const curList = Array.isArray(activeSettings.trustedSites) ? activeSettings.trustedSites : [];
+    const cleanHost = normalizeHostname(urlDetails.hostname);
+    if (!cleanHost) return;
+    if (curList.includes(cleanHost)) {
+      persistTrustedSites(chromeObj, curList.filter((s) => s !== cleanHost));
+    } else {
+      persistTrustedSites(chromeObj, [...curList, cleanHost]);
+    }
+    const updatedReport = SecurityEngine
+      ? SecurityEngine.analyzeUrl(urlDetails.fullUrl, {
+          anchorText: options.anchorText || '',
+          trustedSites: activeSettings.trustedSites,
+          hops: resolvedHops
+        })
+      : securityReport;
+    renderShieldState(updatedReport);
+  };
+  shieldTrustBtn.addEventListener('click', shieldTrustHandler);
+
+  const gateCloseHandler = (e) => {
+    e.stopPropagation();
+    teardownModal(win);
+  };
+  gateCloseBtn.addEventListener('click', gateCloseHandler);
+
+  const loadLiveTargetIntoIframe = (targetSrc, useHardenedSandbox = false) => {
+    hideSecurityGate();
+    resolvingOverlay.classList.add('hidden');
+    if (useHardenedSandbox) {
+      const HARDENED_SANDBOX_TOKENS = ['allow-scripts', 'allow-same-origin'];
+      iframe.setAttribute('sandbox', HARDENED_SANDBOX_TOKENS.join(' '));
+    }
+    favicon.style.display = '';
+    favicon.src = resolveFaviconUrl(urlDetails, doc, win);
+    armPeekAdShield(urlDetails.hostname);
+    showLoading();
+    iframe.src = targetSrc;
+  };
+
+  const gateProceedHandler = (e) => {
+    e.stopPropagation();
+    const activeSrc = isEmbedActive ? youtubeEmbedUrl : urlDetails.fullUrl;
+    loadLiveTargetIntoIframe(activeSrc, true);
+  };
+  gateProceedBtn.addEventListener('click', gateProceedHandler);
+
+  const gateTrustHandler = (e) => {
+    e.stopPropagation();
+    const curList = Array.isArray(activeSettings.trustedSites) ? activeSettings.trustedSites : [];
+    const cleanHost = normalizeHostname(urlDetails.hostname);
+    if (cleanHost && !curList.includes(cleanHost)) {
+      persistTrustedSites(chromeObj, [...curList, cleanHost]);
+    }
+    const updatedReport = SecurityEngine
+      ? SecurityEngine.analyzeUrl(urlDetails.fullUrl, {
+          anchorText: options.anchorText || '',
+          trustedSites: activeSettings.trustedSites,
+          hops: resolvedHops
+        })
+      : { ...securityReport, trusted: true, shouldGate: false };
+    renderShieldState(updatedReport);
+    const activeSrc = isEmbedActive ? youtubeEmbedUrl : urlDetails.fullUrl;
+    loadLiveTargetIntoIframe(activeSrc, false);
+  };
+  gateTrustBtn.addEventListener('click', gateTrustHandler);
+
+  renderShieldState(securityReport);
+
+  if (!shouldHoldForShortener && !shouldGateInitial) {
+    armPeekAdShield(urlDetails.hostname);
+    iframe.src = initialIframeSrc;
+  } else {
+    iframe.src = 'about:blank';
+  }
 
   // Load-Failure / Timeout Fallback Banner (programmatic DOM, zero innerHTML)
   const fallbackBanner = doc.createElement('div');
@@ -2373,7 +3246,27 @@ function mountModal(arg0, arg1, arg2) {
   };
   iframe.addEventListener('load', iframeLoadHandler);
   iframe.addEventListener('error', iframeErrorHandler);
-  showLoading();
+  if (shouldGateInitial && !shouldPreResolveShortener) {
+    hideLoading();
+    showSecurityGate(securityReport);
+    recordLocalShieldStat(chromeObj, {
+      linksInspected: 1,
+      threatsWarned: 1,
+      shortenersUnwrapped: syncParamUnwrapped ? 1 : 0,
+      trackersStripped: strippedTrackingCount
+    });
+  } else if (shouldPreResolveShortener && securityShieldEnabled) {
+    hideLoading();
+    resolvingOverlay.classList.remove('hidden');
+  } else {
+    showLoading();
+    recordLocalShieldStat(chromeObj, {
+      linksInspected: 1,
+      threatsWarned: 0,
+      shortenersUnwrapped: syncParamUnwrapped ? 1 : 0,
+      trackersStripped: strippedTrackingCount
+    });
+  }
 
   // Bottom-right corner resize handle
   const resizeHandle = doc.createElement('div');
@@ -2524,6 +3417,9 @@ function mountModal(arg0, arg1, arg2) {
   resizeHandle.addEventListener('mousedown', resizeStartHandler);
 
   iframeWrapper.appendChild(iframe);
+  iframeWrapper.appendChild(resolvingOverlay);
+  iframeWrapper.appendChild(securityGate);
+  iframeWrapper.appendChild(shieldPopover);
   iframeWrapper.appendChild(fallbackBanner);
   modalWin.appendChild(header);
   modalWin.appendChild(iframeWrapper);
@@ -2613,6 +3509,25 @@ function mountModal(arg0, arg1, arg2) {
     fallbackOpenHandler,
     fallbackDismissBtn,
     fallbackDismissHandler,
+    shieldBtn,
+    shieldClickHandler,
+    shieldPopover,
+    shieldToggleAdBtn,
+    shieldToggleAdHandler,
+    shieldTrustBtn,
+    shieldTrustHandler,
+    shieldCloseBtn,
+    shieldCloseHandler,
+    resolvingOverlay,
+    securityGate,
+    gateCloseBtn,
+    gateCloseHandler,
+    gateProceedBtn,
+    gateProceedHandler,
+    gateTrustBtn,
+    gateTrustHandler,
+    shieldPort,
+    shortenerTimeout,
     resizeHandle,
     resizeSvg,
     resizeStartHandler,
@@ -2632,43 +3547,103 @@ function mountModal(arg0, arg1, arg2) {
     faviconErrorHandler
   };
 
-  const isTco = urlDetails.hostname === 't.co' || urlDetails.hostname.endsWith('.t.co');
-  if (isTco) {
+  if (shouldPreResolveShortener) {
     const activeModalInstance = currentModal;
-    const chromeObj = win?.chrome || (typeof chrome !== 'undefined' ? chrome : null);
-    if (chromeObj?.runtime?.sendMessage) {
-      try {
-        chromeObj.runtime.sendMessage(
-          { action: 'RESOLVE_URL', url: urlDetails.fullUrl },
-          (response) => {
-            if (!currentModal || currentModal !== activeModalInstance) return;
+    let shortenerSettled = false;
 
-            if (response && response.success && response.resolvedUrl && response.resolvedUrl !== urlDetails.fullUrl) {
-              const cleanResolved = stripTrackingParameters(response.resolvedUrl);
-              const newDetails = parseUrlDetails(cleanResolved, doc.baseURI);
-              if (newDetails && isNavigableHttp(newDetails)) {
-                domainSpan.textContent = newDetails.displayDomain;
-                domainSpan.title = 'Click to copy link';
-                pathSpan.textContent = newDetails.pathSnippet || '';
-                pathSpan.title = newDetails.fullUrl;
-                pathSpan.classList.toggle('hidden', !newDetails.pathSnippet);
-                favicon.src = resolveFaviconUrl(newDetails, doc, win);
-                urlDetails.fullUrl = newDetails.fullUrl;
-                urlDetails.hostname = newDetails.hostname;
-                urlDetails.displayDomain = newDetails.displayDomain;
-                urlDetails.pathSnippet = newDetails.pathSnippet;
-                urlDetails.protocol = newDetails.protocol;
-                youtubeEmbedUrl = resolveYouTubeEmbedUrl(newDetails.fullUrl);
-                isEmbedActive = Boolean(useEmbedFallback && youtubeEmbedUrl);
-                activeModalInstance.youtubeEmbedUrl = youtubeEmbedUrl;
-                activeModalInstance.isEmbedActive = isEmbedActive;
-                updateYouTubeModeUi();
-                iframe.src = isEmbedActive ? youtubeEmbedUrl : newDetails.fullUrl;
-              }
-            }
-          }
-        );
-      } catch {}
+    const finalizeShortenerResolution = (response) => {
+      if (shortenerSettled) return;
+      shortenerSettled = true;
+      if (shortenerTimeout) {
+        clearTimeout(shortenerTimeout);
+        shortenerTimeout = null;
+        if (activeModalInstance) activeModalInstance.shortenerTimeout = null;
+      }
+      if (!currentModal || currentModal !== activeModalInstance) return;
+
+      resolvingOverlay.classList.add('hidden');
+      let didUnwrap = false;
+      if (Array.isArray(response?.hops) && response.hops.length > 0) {
+        resolvedHops = response.hops.slice();
+      }
+
+      if (response && response.success && response.resolvedUrl && response.resolvedUrl !== urlDetails.fullUrl) {
+        const trackedResolved = SecurityEngine?.stripTrackingParametersDetailed
+          ? SecurityEngine.stripTrackingParametersDetailed(response.resolvedUrl)
+          : { url: stripTrackingParameters(response.resolvedUrl), removedCount: 0 };
+        const newDetails = parseUrlDetails(trackedResolved.url, doc.baseURI);
+        if (newDetails && isNavigableHttp(newDetails)) {
+          didUnwrap = true;
+          domainSpan.textContent = newDetails.displayDomain;
+          domainSpan.title = 'Click to copy link';
+          pathSpan.textContent = newDetails.pathSnippet || '';
+          pathSpan.title = newDetails.fullUrl;
+          pathSpan.classList.toggle('hidden', !newDetails.pathSnippet);
+          urlDetails.fullUrl = newDetails.fullUrl;
+          urlDetails.hostname = newDetails.hostname;
+          urlDetails.displayDomain = newDetails.displayDomain;
+          urlDetails.pathSnippet = newDetails.pathSnippet;
+          urlDetails.protocol = newDetails.protocol;
+          youtubeEmbedUrl = resolveYouTubeEmbedUrl(newDetails.fullUrl);
+          isEmbedActive = Boolean(useEmbedFallback && youtubeEmbedUrl);
+          activeModalInstance.youtubeEmbedUrl = youtubeEmbedUrl;
+          activeModalInstance.isEmbedActive = isEmbedActive;
+          updateYouTubeModeUi();
+        }
+      }
+
+      const finalReport = SecurityEngine
+        ? SecurityEngine.analyzeUrl(urlDetails.fullUrl, {
+            anchorText: options.anchorText || '',
+            trustedSites: activeSettings.trustedSites || [],
+            hops: resolvedHops
+          })
+        : securityReport;
+      renderShieldState(finalReport);
+
+      if (securityShieldEnabled && finalReport?.shouldGate) {
+        hideLoading();
+        iframe.src = 'about:blank';
+        showSecurityGate(finalReport);
+        recordLocalShieldStat(chromeObj, {
+          linksInspected: 1,
+          threatsWarned: 1,
+          shortenersUnwrapped: didUnwrap ? 1 : 0,
+          trackersStripped: strippedTrackingCount
+        });
+      } else {
+        favicon.style.display = '';
+        favicon.src = resolveFaviconUrl(urlDetails, doc, win);
+        armPeekAdShield(urlDetails.hostname);
+        showLoading();
+        const resolvedTargetSrc = isEmbedActive ? youtubeEmbedUrl : urlDetails.fullUrl;
+        if (didUnwrap || !iframe.src || iframe.src === 'about:blank') {
+          iframe.src = resolvedTargetSrc;
+        }
+        recordLocalShieldStat(chromeObj, {
+          linksInspected: 1,
+          threatsWarned: 0,
+          shortenersUnwrapped: didUnwrap ? 1 : 0,
+          trackersStripped: strippedTrackingCount
+        });
+      }
+    };
+
+    try {
+      chromeObj.runtime.sendMessage(
+        { action: 'RESOLVE_URL', url: urlDetails.fullUrl },
+        (response) => {
+          finalizeShortenerResolution(response);
+        }
+      );
+      if (!shortenerSettled) {
+        shortenerTimeout = setTimeout(() => {
+          finalizeShortenerResolution(null);
+        }, 3500);
+        if (activeModalInstance) activeModalInstance.shortenerTimeout = shortenerTimeout;
+      }
+    } catch {
+      finalizeShortenerResolution(null);
     }
   }
 
@@ -2751,7 +3726,11 @@ function handleCaptureClick(e, win) {
     theme: activeSettings.theme,
     linkRect: linkRect,
     growAnimation: activeSettings.growAnimation !== false,
-    youtubeEmbedFallback: Boolean(activeSettings.youtubeEmbedFallback)
+    youtubeEmbedFallback: Boolean(activeSettings.youtubeEmbedFallback),
+    securityShieldEnabled: activeSettings.securityShieldEnabled !== false,
+    adBlockInPeek: activeSettings.adBlockInPeek !== false,
+    anchorText: urlDetails.anchorText || '',
+    strippedTrackingCount: urlDetails.strippedTrackingCount || 0
   });
 }
 
@@ -2809,6 +3788,15 @@ function applySettingsUpdate(s) {
   if (s.youtubeEmbedFallback !== undefined) {
     activeSettings.youtubeEmbedFallback = Boolean(s.youtubeEmbedFallback);
   }
+  if (s.securityShieldEnabled !== undefined) {
+    activeSettings.securityShieldEnabled = Boolean(s.securityShieldEnabled);
+  }
+  if (s.adBlockInPeek !== undefined) {
+    activeSettings.adBlockInPeek = Boolean(s.adBlockInPeek);
+  }
+  if (s.trustedSites !== undefined) {
+    activeSettings.trustedSites = normalizeTrustedSites(s.trustedSites);
+  }
 }
 
 /**
@@ -2846,7 +3834,11 @@ function initContentScript(win, chromeObj) {
   }
 
   // Load storage settings (with fallback from empty sync storage to local storage)
-  const storageKeys = ['enabled', 'modifierKey', 'sizePreset', 'modalSize', 'growAnimation', 'theme', 'disabledSites', 'youtubeEmbedFallback'];
+  const storageKeys = [
+    'enabled', 'modifierKey', 'sizePreset', 'modalSize', 'growAnimation',
+    'theme', 'disabledSites', 'youtubeEmbedFallback',
+    'securityShieldEnabled', 'adBlockInPeek', 'trustedSites'
+  ];
   const storageArea = targetChrome?.storage?.sync || targetChrome?.storage?.local;
   const hasStoredKeys = (obj) => Boolean(obj && typeof obj === 'object' && Object.keys(obj).length > 0);
 
@@ -2924,6 +3916,7 @@ if (typeof module !== 'undefined' && module.exports) {
     normalizeTheme,
     normalizeHostname,
     normalizeDisabledSites,
+    normalizeTrustedSites,
     isSiteDisabled,
     getAnchorRawHref,
     parseUrlDetails,

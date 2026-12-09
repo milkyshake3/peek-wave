@@ -32,6 +32,7 @@
         "<all_urls>"
       ],
       "js": [
+        "lib/security.js",
         "content/content.js"
       ],
       "css": [],

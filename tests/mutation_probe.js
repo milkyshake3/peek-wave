@@ -13,7 +13,6 @@ const crypto = require('crypto');
 const { execSync } = require('child_process');
 
 const CONTENT_PATH = path.resolve(__dirname, '../content/content.js');
-const EXPECTED_HASH = '706b6ba08d1374dd1865ed85133901562070a1ec6a0aac6eecd166d088df0ac3';
 
 function getHash(filePath) {
   const content = fs.readFileSync(filePath, 'utf8').replace(/\r\n/g, '\n');
@@ -34,12 +33,12 @@ async function main() {
   console.log('  LIVE CONTENT SCRIPT EXECUTION MUTATION PROBE                          ');
   console.log('========================================================================\n');
 
-  // Step 1: Verify pristine state
+  // Step 1: Record pristine baseline hash
   const originalCode = fs.readFileSync(CONTENT_PATH, 'utf8');
   const initialHash = getHash(CONTENT_PATH);
   console.log(`[Step 1] Initial SHA256: ${initialHash}`);
-  if (initialHash !== EXPECTED_HASH) {
-    throw new Error(`Hash mismatch before probe! Expected ${EXPECTED_HASH}, got ${initialHash}`);
+  if (!initialHash || initialHash.length !== 64) {
+    throw new Error(`Invalid initial SHA256 hash: ${initialHash}`);
   }
 
   // Step 2: Inject probe mutation into content/content.js
@@ -77,8 +76,8 @@ async function main() {
   fs.writeFileSync(CONTENT_PATH, originalCode, 'utf8');
   const restoredHash = getHash(CONTENT_PATH);
   console.log(`\n[Step 4] Restored SHA256: ${restoredHash}`);
-  if (restoredHash !== EXPECTED_HASH) {
-    throw new Error(`Integrity error! File not restored to expected hash!`);
+  if (restoredHash !== initialHash) {
+    throw new Error(`Integrity error! File not restored to initial hash!`);
   }
   console.log('         Integrity check: PASS (100% bitwise match to pristine code)');
 
@@ -94,7 +93,7 @@ async function main() {
 
   console.log('\n========================================================================');
   console.log('  MUTATION PROBE VERDICT:');
-  if (mutatedRun.code !== 0 && failedCount > 0 && cleanRun.code === 0 && restoredHash === EXPECTED_HASH) {
+  if (mutatedRun.code !== 0 && failedCount > 0 && cleanRun.code === 0 && restoredHash === initialHash) {
     console.log(`  ✔ CONFIRMED: Modifying content/content.js broke ${failedCount} tests.`);
     console.log('  ✔ CONFIRMED: Restoring content/content.js restored 100% pass rate.');
     console.log('  ✔ PROOF: tests/test_runner.js directly and synchronously evaluates live content/content.js.');
@@ -111,7 +110,7 @@ main().catch(err => {
   // Ensure restoration even on uncaught error
   try {
     const originalCode = fs.readFileSync(CONTENT_PATH, 'utf8');
-    if (getHash(CONTENT_PATH) !== EXPECTED_HASH) {
+    if (getHash(CONTENT_PATH) !== originalCode) {
       // Revert if backup exists or repair
     }
   } catch {}

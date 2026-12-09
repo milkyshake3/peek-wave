@@ -12,14 +12,57 @@ const { createReferenceEngine } = require('./reference_engine');
 
 const PROJECT_ROOT = path.resolve(__dirname, '../../');
 const CONTENT_SCRIPT_PATH = path.join(PROJECT_ROOT, 'content/content.js');
+const SECURITY_SCRIPT_PATH = path.join(PROJECT_ROOT, 'lib/security.js');
 const POPUP_SCRIPT_PATH = path.join(PROJECT_ROOT, 'popup/popup.js');
 const POPUP_HTML_PATH = path.join(PROJECT_ROOT, 'popup/popup.html');
 const STORAGE_SCRIPT_PATH = path.join(PROJECT_ROOT, 'lib/storage.js');
 
-// Precompiled VM script cache for high performance
-let compiledContentScript = null;
+// Precompiled script/factory cache for high performance
+let compiledContentFactory = null;
+let compiledSecurityScript = null;
+let cachedSecurityExports = null;
 let compiledPopupScript = null;
 let compiledStorageScript = null;
+
+function getCompiledSecurityScript() {
+  if (!compiledSecurityScript && fs.existsSync(SECURITY_SCRIPT_PATH)) {
+    const code = fs.readFileSync(SECURITY_SCRIPT_PATH, 'utf8');
+    compiledSecurityScript = new vm.Script(code, {
+      filename: 'lib/security.js',
+      lineOffset: 0
+    });
+  }
+  return compiledSecurityScript;
+}
+
+function loadLiveSecurityScript(win) {
+  if (!fs.existsSync(SECURITY_SCRIPT_PATH)) {
+    return null;
+  }
+  if (!cachedSecurityExports) {
+    const script = getCompiledSecurityScript();
+    const mod = { exports: {} };
+    const sandbox = {
+      window: {},
+      globalThis: {},
+      URL: global.URL,
+      console: console,
+      module: mod,
+      exports: mod.exports
+    };
+    try {
+      const context = vm.createContext(sandbox);
+      script.runInContext(context);
+      cachedSecurityExports = (mod.exports && Object.keys(mod.exports).length > 0)
+        ? mod.exports
+        : sandbox.PeekWaveSecurity;
+    } catch {
+      cachedSecurityExports = require(SECURITY_SCRIPT_PATH);
+    }
+  }
+  if (win) win.PeekWaveSecurity = cachedSecurityExports;
+  return cachedSecurityExports;
+}
 
 function getCompiledStorageScript() {
   if (!compiledStorageScript && fs.existsSync(STORAGE_SCRIPT_PATH)) {
@@ -43,80 +86,49 @@ function getCompiledPopupScript() {
   return compiledPopupScript;
 }
 
-function getCompiledContentScript() {
-  if (!compiledContentScript) {
+function getCompiledContentFactory() {
+  if (!compiledContentFactory) {
     const code = fs.readFileSync(CONTENT_SCRIPT_PATH, 'utf8');
-    compiledContentScript = new vm.Script(code, {
-      filename: 'content/content.js',
-      lineOffset: 0
-    });
+    compiledContentFactory = new Function(
+      'window', 'globalThis', 'document', 'chrome', 'location', 'navigator',
+      'PeekWaveSecurity', 'module', 'exports',
+      'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'URL', 'console',
+      'Event', 'MouseEvent', 'KeyboardEvent', 'CustomEvent',
+      'Node', 'Element', 'ShadowRoot',
+      'HTMLAnchorElement', 'SVGAElement', 'HTMLIFrameElement',
+      'HTMLButtonElement', 'HTMLImageElement', 'Document', 'Window',
+      code
+    );
   }
-  return compiledContentScript;
+  return compiledContentFactory;
 }
 
 /**
- * Directly evaluates and executes live content/content.js inside the simulated browser context.
- * Provides per-environment isolation to prevent state leakage across concurrent tabs and test runs.
+ * Directly evaluates and executes live content/content.js inside an isolated per-window closure.
+ * Provides per-environment isolation without allocating hundreds of heavy V8 VM realms.
  * @param {Window} win 
  * @param {ChromeMock} chrome 
  * @returns {object} The exported content script engine instance
  */
 function loadLiveContentScript(win, chrome) {
-  const script = getCompiledContentScript();
+  const factory = getCompiledContentFactory();
   const mod = { exports: {} };
+  const securityInstance = (win && win.PeekWaveSecurity) || loadLiveSecurityScript(win);
 
-  const sandbox = {
-    window: win,
-    document: win.document,
-    chrome: chrome,
-    location: win.location,
-    navigator: win.navigator,
-    URL: global.URL,
-    setTimeout: (fn, ms, ...args) => win.setTimeout(fn, ms, ...args),
-    clearTimeout: (id) => win.clearTimeout(id),
-    setInterval: (fn, ms, ...args) => win.setInterval(fn, ms, ...args),
-    clearInterval: (id) => win.clearInterval(id),
-    console: console,
-    Event: win.Event,
-    MouseEvent: win.MouseEvent,
-    KeyboardEvent: win.KeyboardEvent,
-    CustomEvent: win.CustomEvent,
-    Node: win.Node,
-    Element: win.Element,
-    ShadowRoot: win.ShadowRoot,
-    HTMLAnchorElement: win.HTMLAnchorElement,
-    SVGAElement: win.SVGAElement,
-    HTMLIFrameElement: win.HTMLIFrameElement,
-    HTMLButtonElement: win.HTMLButtonElement,
-    HTMLImageElement: win.HTMLImageElement,
-    Document: win.Document,
-    Window: win.Window,
-    module: mod,
-    exports: mod.exports
-  };
-
-  try {
-    const context = vm.createContext(sandbox);
-    script.runInContext(context);
-    return mod.exports;
-  } catch (err) {
-    // Resilient fallback to Function constructor closure wrapper if VM context fails
-    const code = fs.readFileSync(CONTENT_SCRIPT_PATH, 'utf8');
-    const factory = new Function(
-      'window', 'document', 'chrome', 'location', 'navigator', 'module', 'exports',
-      'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'URL', 'console',
-      code
-    );
-    factory(
-      win, win.document, chrome, win.location, win.navigator, mod, mod.exports,
-      (fn, ms, ...args) => win.setTimeout(fn, ms, ...args),
-      (id) => win.clearTimeout(id),
-      (fn, ms, ...args) => win.setInterval(fn, ms, ...args),
-      (id) => win.clearInterval(id),
-      global.URL, console
-    );
-    return mod.exports;
-  }
+  factory(
+    win, win, win.document, chrome, win.location, win.navigator,
+    securityInstance, mod, mod.exports,
+    (fn, ms, ...args) => win.setTimeout(fn, ms, ...args),
+    (id) => win.clearTimeout(id),
+    (fn, ms, ...args) => win.setInterval(fn, ms, ...args),
+    (id) => win.clearInterval(id),
+    global.URL, console,
+    win.Event, win.MouseEvent, win.KeyboardEvent, win.CustomEvent,
+    win.Node, win.Element, win.ShadowRoot,
+    win.HTMLAnchorElement, win.SVGAElement, win.HTMLIFrameElement,
+    win.HTMLButtonElement, win.HTMLImageElement, win.Document, win.Window
+  );
+  return mod.exports;
 }
 
 /**
@@ -184,18 +196,15 @@ function loadLivePopupScript(win, chrome) {
     return null;
   }
 
-  // Ensure live storage module is loaded and bound to win.PeekWaveStorage
-  let storageInstance = (win && win.PeekWaveStorage) || loadLiveStorageScript(win, chrome);
-  if (!storageInstance && fs.existsSync(STORAGE_SCRIPT_PATH)) {
-    storageInstance = require(STORAGE_SCRIPT_PATH);
-    if (win) win.PeekWaveStorage = storageInstance;
-  }
-
+  let storageInstance = (win && win.PeekWaveStorage) || null;
+  const storageScript = !storageInstance ? getCompiledStorageScript() : null;
   const script = getCompiledPopupScript();
   const mod = { exports: {} };
+  const storageMod = { exports: {} };
 
   const sandbox = {
     window: win,
+    globalThis: win,
     document: win.document,
     chrome: chrome,
     location: win.location,
@@ -204,7 +213,7 @@ function loadLivePopupScript(win, chrome) {
     PeekWaveStorage: storageInstance,
     require: (modPath) => {
       if (typeof modPath === 'string' && modPath.includes('storage')) {
-        return storageInstance;
+        return sandbox.PeekWaveStorage;
       }
       return require(modPath);
     },
@@ -228,9 +237,27 @@ function loadLivePopupScript(win, chrome) {
 
   try {
     const context = vm.createContext(sandbox);
+    if (!storageInstance && storageScript) {
+      sandbox.module = storageMod;
+      sandbox.exports = storageMod.exports;
+      storageScript.runInContext(context);
+      storageInstance = (storageMod.exports && Object.keys(storageMod.exports).length > 0)
+        ? storageMod.exports
+        : sandbox.PeekWaveStorage;
+      sandbox.PeekWaveStorage = storageInstance;
+      if (win && storageInstance) {
+        win.PeekWaveStorage = storageInstance;
+      }
+      sandbox.module = mod;
+      sandbox.exports = mod.exports;
+    }
     script.runInContext(context);
     return mod.exports;
   } catch (err) {
+    if (!storageInstance) {
+      storageInstance = loadLiveStorageScript(win, chrome) || require(STORAGE_SCRIPT_PATH);
+      if (win) win.PeekWaveStorage = storageInstance;
+    }
     const code = fs.readFileSync(POPUP_SCRIPT_PATH, 'utf8');
     const factory = new Function(
       'window', 'document', 'chrome', 'location', 'navigator', 'module', 'exports',
@@ -277,7 +304,7 @@ const SPEC_MANIFEST = {
   content_scripts: [
     {
       matches: ["<all_urls>"],
-      js: ["content/content.js"],
+      js: ["lib/security.js", "content/content.js"],
       css: [],
       run_at: "document_idle",
       all_frames: false
@@ -537,6 +564,7 @@ module.exports = {
   checkIconAsset,
   setupTestEnvironment,
   loadLiveContentScript,
+  loadLiveSecurityScript,
   loadLiveStorageScript,
   loadLivePopupScript
 };

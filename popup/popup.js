@@ -25,7 +25,10 @@ const FallbackStorage = {
     growAnimation: true,
     theme: 'dark',
     disabledSites: [],
-    youtubeEmbedFallback: false
+    youtubeEmbedFallback: false,
+    securityShieldEnabled: true,
+    adBlockInPeek: true,
+    trustedSites: []
   },
   normalizeModifierKey(key) {
     if (typeof key !== 'string') return 'shift';
@@ -80,6 +83,9 @@ const FallbackStorage = {
       }
     }
     return Array.from(seen);
+  },
+  normalizeTrustedSites(sites) {
+    return this.normalizeDisabledSites(sites);
   }
 };
 
@@ -146,6 +152,13 @@ function initPopup(win, chromeObj) {
     return FallbackStorage.normalizeDisabledSites(sites);
   }
 
+  function resolveNormalizeTrustedSites(sites) {
+    if (Storage && typeof Storage.normalizeTrustedSites === 'function') {
+      return Storage.normalizeTrustedSites(sites);
+    }
+    return FallbackStorage.normalizeTrustedSites(sites);
+  }
+
   function detectIsMac() {
     const plat = targetWin?.navigator?.userAgentData?.platform ||
                  targetWin?.navigator?.platform ||
@@ -185,6 +198,12 @@ function initPopup(win, chromeObj) {
   let youtubeEmbedToggleEl = targetDoc.getElementById('youtubeEmbedToggle') ||
                              targetDoc.querySelector('input[name="youtubeEmbedFallback"]');
 
+  let securityShieldToggleEl = targetDoc.getElementById('securityShieldToggle') ||
+                               targetDoc.querySelector('input[name="securityShieldEnabled"]');
+
+  let adBlockToggleEl = targetDoc.getElementById('adBlockInPeekToggle') ||
+                        targetDoc.querySelector('input[name="adBlockInPeek"]');
+
   // In bare-DOM test environments (e.g. dom_simulator without HTML fixture), create missing elements
   if (!toggleEl && targetDoc.body) {
     toggleEl = targetDoc.createElement('input');
@@ -208,6 +227,22 @@ function initPopup(win, chromeObj) {
     youtubeEmbedToggleEl.type = 'checkbox';
     youtubeEmbedToggleEl.checked = false;
     targetDoc.body.appendChild(youtubeEmbedToggleEl);
+  }
+
+  if (!securityShieldToggleEl && targetDoc.body) {
+    securityShieldToggleEl = targetDoc.createElement('input');
+    securityShieldToggleEl.id = 'securityShieldToggle';
+    securityShieldToggleEl.type = 'checkbox';
+    securityShieldToggleEl.checked = true;
+    targetDoc.body.appendChild(securityShieldToggleEl);
+  }
+
+  if (!adBlockToggleEl && targetDoc.body) {
+    adBlockToggleEl = targetDoc.createElement('input');
+    adBlockToggleEl.id = 'adBlockInPeekToggle';
+    adBlockToggleEl.type = 'checkbox';
+    adBlockToggleEl.checked = true;
+    targetDoc.body.appendChild(adBlockToggleEl);
   }
 
   if (!modifierSelect && targetDoc.body) {
@@ -250,6 +285,12 @@ function initPopup(win, chromeObj) {
       if (id === 'youtubeEmbedToggle') {
         return youtubeEmbedToggleEl;
       }
+      if (id === 'securityShieldToggle') {
+        return securityShieldToggleEl;
+      }
+      if (id === 'adBlockInPeekToggle') {
+        return adBlockToggleEl;
+      }
       return origGetById(id);
     };
   }
@@ -270,6 +311,15 @@ function initPopup(win, chromeObj) {
   const siteToggleBtn = targetDoc.getElementById('siteToggleBtn');
   const pausedSitesSection = targetDoc.getElementById('pausedSitesSection');
   const pausedSitesList = targetDoc.getElementById('pausedSitesList');
+  const tabBtnPeek = targetDoc.getElementById('tabBtnPeek');
+  const tabBtnShield = targetDoc.getElementById('tabBtnShield');
+  const tabPanelPeek = targetDoc.getElementById('tabPanelPeek');
+  const tabPanelShield = targetDoc.getElementById('tabPanelShield');
+  const trustedSitesList = targetDoc.getElementById('trustedSitesList');
+  const trustedSitesEmptyHint = targetDoc.getElementById('trustedSitesEmptyHint');
+  const statInspectedEl = targetDoc.getElementById('statInspected');
+  const statWarnedEl = targetDoc.getElementById('statWarned');
+  const statTrackersEl = targetDoc.getElementById('statTrackers');
 
   // Populate dynamic manifest version badge
   if (versionBadge && targetChrome?.runtime && typeof targetChrome.runtime.getManifest === 'function') {
@@ -305,6 +355,7 @@ function initPopup(win, chromeObj) {
    */
   let currentTheme = 'dark';
   let disabledSites = [];
+  let trustedSites = [];
   let currentSiteHost = '';
 
   function getThemeLabel(theme) {
@@ -354,7 +405,9 @@ function initPopup(win, chromeObj) {
       targetDoc.documentElement.classList.add('theme-ready');
     }
   };
-  if (typeof targetWin.requestAnimationFrame === 'function') {
+  if (!themeToggleBtn) {
+    markThemeReady();
+  } else if (typeof targetWin.requestAnimationFrame === 'function') {
     targetWin.requestAnimationFrame(markThemeReady);
   } else if (typeof targetWin.setTimeout === 'function') {
     targetWin.setTimeout(markThemeReady, 0);
@@ -380,6 +433,18 @@ function initPopup(win, chromeObj) {
       youtubeEmbedToggleEl.type = youtubeEmbedToggleEl.getAttribute('type') || 'checkbox';
     }
     youtubeEmbedToggleEl.checked = false;
+  }
+  if (securityShieldToggleEl) {
+    if (!securityShieldToggleEl.type) {
+      securityShieldToggleEl.type = securityShieldToggleEl.getAttribute('type') || 'checkbox';
+    }
+    securityShieldToggleEl.checked = true;
+  }
+  if (adBlockToggleEl) {
+    if (!adBlockToggleEl.type) {
+      adBlockToggleEl.type = adBlockToggleEl.getAttribute('type') || 'checkbox';
+    }
+    adBlockToggleEl.checked = true;
   }
   if (modifierSelect) {
     modifierSelect.value = 'shift';
@@ -434,6 +499,12 @@ function initPopup(win, chromeObj) {
     }
     if (youtubeEmbedToggleEl) {
       youtubeEmbedToggleEl.disabled = !isEnabled;
+    }
+    if (securityShieldToggleEl) {
+      securityShieldToggleEl.disabled = !isEnabled;
+    }
+    if (adBlockToggleEl) {
+      adBlockToggleEl.disabled = !isEnabled;
     }
   }
 
@@ -507,6 +578,83 @@ function initPopup(win, chromeObj) {
         }
       }
     }
+  }
+
+  /**
+   * Renders removable trusted-domain chips (zero innerHTML).
+   */
+  function renderTrustedSites() {
+    if (!trustedSitesList) return;
+    while (trustedSitesList.firstChild) {
+      trustedSitesList.removeChild(trustedSitesList.firstChild);
+    }
+    if (trustedSitesEmptyHint) {
+      trustedSitesEmptyHint.classList.toggle('hidden', trustedSites.length > 0);
+    }
+    for (const host of trustedSites) {
+      const chip = targetDoc.createElement('span');
+      chip.className = 'paused-site-chip';
+
+      const hostSpan = targetDoc.createElement('span');
+      hostSpan.className = 'chip-host';
+      hostSpan.textContent = host;
+
+      const removeBtn = targetDoc.createElement('button');
+      removeBtn.type = 'button';
+      removeBtn.className = 'chip-remove';
+      removeBtn.setAttribute('aria-label', `Remove trust for ${host}`);
+      removeBtn.title = `Remove trust for ${host}`;
+      removeBtn.textContent = '×';
+      removeBtn.addEventListener('click', () => {
+        trustedSites = trustedSites.filter((s) => s !== host);
+        renderTrustedSites();
+        saveSettings();
+      });
+
+      chip.appendChild(hostSpan);
+      chip.appendChild(removeBtn);
+      trustedSitesList.appendChild(chip);
+    }
+  }
+
+  function switchTab(tabName) {
+    const isShield = tabName === 'shield';
+    if (tabBtnPeek) {
+      tabBtnPeek.classList.toggle('is-active', !isShield);
+      tabBtnPeek.setAttribute('aria-selected', !isShield ? 'true' : 'false');
+    }
+    if (tabBtnShield) {
+      tabBtnShield.classList.toggle('is-active', isShield);
+      tabBtnShield.setAttribute('aria-selected', isShield ? 'true' : 'false');
+    }
+    if (tabPanelPeek) {
+      tabPanelPeek.classList.toggle('hidden', isShield);
+    }
+    if (tabPanelShield) {
+      tabPanelShield.classList.toggle('hidden', !isShield);
+    }
+  }
+
+  function renderShieldStats(statsObj) {
+    const stats = (statsObj && typeof statsObj === 'object') ? statsObj : {};
+    if (statInspectedEl) statInspectedEl.textContent = String(Number(stats.linksInspected) || 0);
+    if (statWarnedEl) statWarnedEl.textContent = String(Number(stats.threatsWarned) || 0);
+    if (statTrackersEl) statTrackersEl.textContent = String(Number(stats.trackersStripped) || 0);
+  }
+
+  function loadShieldStats() {
+    if (!statInspectedEl && !statWarnedEl && !statTrackersEl) return;
+    const localArea = targetChrome?.storage?.local;
+    if (!localArea || typeof localArea.get !== 'function') return;
+    try {
+      const p = localArea.get(['shieldStats'], (res) => {
+        if (targetChrome?.runtime?.lastError) return;
+        renderShieldStats(res?.shieldStats);
+      });
+      if (p && typeof p.then === 'function') {
+        p.then((res) => renderShieldStats(res?.shieldStats)).catch(() => {});
+      }
+    } catch {}
   }
 
   function resolveActiveTabHost() {
@@ -605,7 +753,11 @@ function initPopup(win, chromeObj) {
       const area = targetChrome.storage.sync || targetChrome.storage.local;
       if (area) {
         settings = await new Promise((resolve) => {
-          area.get(['enabled', 'modifierKey', 'sizePreset', 'modalSize', 'growAnimation', 'theme', 'disabledSites', 'youtubeEmbedFallback'], (res) => {
+          area.get([
+            'enabled', 'modifierKey', 'sizePreset', 'modalSize', 'growAnimation',
+            'theme', 'disabledSites', 'youtubeEmbedFallback',
+            'securityShieldEnabled', 'adBlockInPeek', 'trustedSites'
+          ], (res) => {
             resolve({ ...(Storage.DEFAULT_SETTINGS || FallbackStorage.DEFAULT_SETTINGS), ...(res || {}) });
           });
         });
@@ -615,10 +767,13 @@ function initPopup(win, chromeObj) {
     const isEnabled = settings.enabled !== false;
     const isGrow = settings.growAnimation !== false;
     const isYoutubeEmbed = Boolean(settings.youtubeEmbedFallback);
+    const isSecurityShield = settings.securityShieldEnabled !== false;
+    const isAdBlockInPeek = settings.adBlockInPeek !== false;
     const modKey = resolveNormalizeModifier(settings.modifierKey);
     const sizeVal = resolveNormalizeSize(settings.modalSize || settings.sizePreset);
     const themeVal = resolveNormalizeTheme(settings.theme || 'dark');
     disabledSites = resolveNormalizeDisabledSites(settings.disabledSites);
+    trustedSites = resolveNormalizeTrustedSites(settings.trustedSites);
 
     if (toggleEl) {
       toggleEl.checked = isEnabled;
@@ -628,6 +783,12 @@ function initPopup(win, chromeObj) {
     }
     if (youtubeEmbedToggleEl) {
       youtubeEmbedToggleEl.checked = isYoutubeEmbed;
+    }
+    if (securityShieldToggleEl) {
+      securityShieldToggleEl.checked = isSecurityShield;
+    }
+    if (adBlockToggleEl) {
+      adBlockToggleEl.checked = isAdBlockInPeek;
     }
     if (modifierSelect) {
       modifierSelect.value = modKey;
@@ -641,6 +802,8 @@ function initPopup(win, chromeObj) {
     applyTheme(themeVal);
     updateVisualState(isEnabled);
     renderSiteControls();
+    renderTrustedSites();
+    loadShieldStats();
   }
 
   /**
@@ -652,11 +815,15 @@ function initPopup(win, chromeObj) {
     const isEnabled = toggleEl ? Boolean(toggleEl.checked) : true;
     const isGrow = growToggleEl ? Boolean(growToggleEl.checked) : true;
     const isYoutubeEmbed = youtubeEmbedToggleEl ? Boolean(youtubeEmbedToggleEl.checked) : false;
+    const isSecurityShield = securityShieldToggleEl ? Boolean(securityShieldToggleEl.checked) : true;
+    const isAdBlockInPeek = adBlockToggleEl ? Boolean(adBlockToggleEl.checked) : true;
     const modifierVal = modifierSelect ? resolveNormalizeModifier(modifierSelect.value) : 'shift';
     const sizeVal = sizeSelect ? resolveNormalizeSize(sizeSelect.value) : 'default';
     const themeVal = resolveNormalizeTheme(currentTheme);
     const sitesVal = resolveNormalizeDisabledSites(disabledSites);
+    const trustedVal = resolveNormalizeTrustedSites(trustedSites);
     disabledSites = sitesVal;
+    trustedSites = trustedVal;
 
     const newSettings = {
       enabled: isEnabled,
@@ -666,7 +833,10 @@ function initPopup(win, chromeObj) {
       growAnimation: isGrow,
       theme: themeVal,
       disabledSites: sitesVal,
-      youtubeEmbedFallback: isYoutubeEmbed
+      youtubeEmbedFallback: isYoutubeEmbed,
+      securityShieldEnabled: isSecurityShield,
+      adBlockInPeek: isAdBlockInPeek,
+      trustedSites: trustedVal
     };
 
     // Keep radio pills synchronized
@@ -675,6 +845,7 @@ function initPopup(win, chromeObj) {
 
     updateVisualState(isEnabled);
     renderSiteControls();
+    renderTrustedSites();
     showSaveIndicator();
 
     if (typeof Storage.saveSettings === 'function') {
@@ -766,6 +937,29 @@ function initPopup(win, chromeObj) {
     });
   }
 
+  if (securityShieldToggleEl) {
+    securityShieldToggleEl.addEventListener('change', () => {
+      saveSettings();
+    });
+  }
+
+  if (adBlockToggleEl) {
+    adBlockToggleEl.addEventListener('change', () => {
+      saveSettings();
+    });
+  }
+
+  if (tabBtnPeek) {
+    tabBtnPeek.addEventListener('click', () => switchTab('peek'));
+  }
+
+  if (tabBtnShield) {
+    tabBtnShield.addEventListener('click', () => {
+      switchTab('shield');
+      loadShieldStats();
+    });
+  }
+
   if (modifierSelect) {
     modifierSelect.addEventListener('change', () => {
       syncModifierRadios(modifierSelect.value);
@@ -809,13 +1003,17 @@ function initPopup(win, chromeObj) {
       if (toggleEl) toggleEl.checked = true;
       if (growToggleEl) growToggleEl.checked = true;
       if (youtubeEmbedToggleEl) youtubeEmbedToggleEl.checked = false;
+      if (securityShieldToggleEl) securityShieldToggleEl.checked = true;
+      if (adBlockToggleEl) adBlockToggleEl.checked = true;
       if (modifierSelect) modifierSelect.value = 'shift';
       if (sizeSelect) sizeSelect.value = 'default';
       disabledSites = [];
+      trustedSites = [];
       syncModifierRadios('shift');
       syncSizeRadios('default');
       applyTheme('dark');
       renderSiteControls();
+      renderTrustedSites();
       saveSettings();
     });
   }
@@ -838,6 +1036,8 @@ function initPopup(win, chromeObj) {
     toggleEl,
     growToggleEl,
     youtubeEmbedToggleEl,
+    securityShieldToggleEl,
+    adBlockToggleEl,
     modifierSelect,
     sizeSelect,
     themeToggleBtn,
@@ -846,6 +1046,8 @@ function initPopup(win, chromeObj) {
     getTheme: () => currentTheme,
     toggleSitePause,
     getDisabledSites: () => [...disabledSites],
+    getTrustedSites: () => [...trustedSites],
+    switchTab,
     getCurrentSiteHost: () => currentSiteHost,
     saveSettings,
     loadSettings

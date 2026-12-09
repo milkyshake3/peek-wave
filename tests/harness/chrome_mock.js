@@ -160,6 +160,34 @@ class RuntimeEmitter {
   }
 }
 
+class SimpleEventEmitter {
+  constructor() {
+    this._listeners = new Set();
+  }
+
+  addListener(fn) {
+    if (typeof fn === 'function') {
+      this._listeners.add(fn);
+    }
+  }
+
+  removeListener(fn) {
+    this._listeners.delete(fn);
+  }
+
+  async _emitAsync(...args) {
+    for (const fn of this._listeners) {
+      await fn(...args);
+    }
+  }
+
+  _emit(...args) {
+    for (const fn of this._listeners) {
+      try { fn(...args); } catch {}
+    }
+  }
+}
+
 class ChromeMock {
   constructor(initialSettings = {}) {
     this._storageEmitter = new StorageChangeEmitter();
@@ -194,12 +222,60 @@ class ChromeMock {
           if (typeof callback === 'function') callback(tab);
           resolve(tab);
         });
-      }
+      },
+      onRemoved: new SimpleEventEmitter(),
+      onUpdated: new SimpleEventEmitter()
     };
+
+    const connectEmitter = new SimpleEventEmitter();
+    const installedEmitter = new SimpleEventEmitter();
+    const startupEmitter = new SimpleEventEmitter();
 
     this.runtime = {
       lastError: null,
+      onInstalled: installedEmitter,
+      onStartup: startupEmitter,
       onMessage: new RuntimeEmitter(),
+      onConnect: connectEmitter,
+      connect: (connectInfo = {}) => {
+        let disconnected = false;
+        const clientOnMsg = new SimpleEventEmitter();
+        const clientOnDisc = new SimpleEventEmitter();
+        const serverOnMsg = new SimpleEventEmitter();
+        const serverOnDisc = new SimpleEventEmitter();
+
+        const serverPort = {
+          name: connectInfo.name || '',
+          sender: { id: 'peek-wave-test-ext', tab: { id: connectInfo._tabId ?? 1 } },
+          onMessage: serverOnMsg,
+          onDisconnect: serverOnDisc,
+          postMessage: (msg) => {
+            if (!disconnected) clientOnMsg._emit(msg);
+          },
+          disconnect: () => {
+            if (disconnected) return;
+            disconnected = true;
+            clientOnDisc._emit(clientPort);
+          }
+        };
+
+        const clientPort = {
+          name: connectInfo.name || '',
+          onMessage: clientOnMsg,
+          onDisconnect: clientOnDisc,
+          postMessage: (msg) => {
+            if (!disconnected) serverOnMsg._emit(msg);
+          },
+          disconnect: () => {
+            if (disconnected) return;
+            disconnected = true;
+            serverOnDisc._emit(serverPort);
+          }
+        };
+
+        connectEmitter._emit(serverPort);
+        return clientPort;
+      },
       sendMessage: (message, responseCallback) => {
         return new Promise((resolve) => {
           const sender = { id: 'peek-wave-test-ext', tab: { id: 1 } };
@@ -225,8 +301,24 @@ class ChromeMock {
 
     this.declarativeNetRequest = {
       _staticRules: [],
+      _sessionRules: [],
       setStaticRules: (rules) => {
         this.declarativeNetRequest._staticRules = rules;
+      },
+      updateEnabledRulesets: () => Promise.resolve(),
+      updateSessionRules: (options = {}) => {
+        const removeIds = new Set(Array.isArray(options.removeRuleIds) ? options.removeRuleIds : []);
+        const addRules = Array.isArray(options.addRules) ? options.addRules : [];
+        const remaining = this.declarativeNetRequest._sessionRules.filter((r) => !removeIds.has(r.id));
+        const addIds = new Set(addRules.map((r) => r.id));
+        const deduped = remaining.filter((r) => !addIds.has(r.id));
+        this.declarativeNetRequest._sessionRules = deduped.concat(
+          addRules.map((r) => JSON.parse(JSON.stringify(r)))
+        );
+        return Promise.resolve();
+      },
+      getSessionRules: () => {
+        return Promise.resolve(this.declarativeNetRequest._sessionRules.map((r) => JSON.parse(JSON.stringify(r))));
       },
       testMatch: (url, resourceType) => {
         // Evaluates whether sub_frame rule strips headers

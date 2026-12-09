@@ -45,6 +45,13 @@
     </header>
 
     <main class="popup-content">
+      <!-- Navigation Tabs -->
+      <div class="popup-tabs" role="tablist" aria-label="Settings Sections">
+        <button type="button" id="tabBtnPeek" class="popup-tab is-active" role="tab" aria-selected="true" aria-controls="tabPanelPeek">Peek</button>
+        <button type="button" id="tabBtnShield" class="popup-tab" role="tab" aria-selected="false" aria-controls="tabPanelShield">Shield</button>
+      </div>
+
+      <div class="tab-panel" id="tabPanelPeek" role="tabpanel" aria-labelledby="tabBtnPeek">
       <!-- Section 1: Master Enable Toggle -->
       <section class="setting-card toggle-card">
         <div class="card-info">
@@ -172,6 +179,71 @@
           </label>
         </div>
       </section>
+      </div>
+
+      <div class="tab-panel hidden" id="tabPanelShield" role="tabpanel" aria-labelledby="tabBtnShield">
+        <!-- Shield Section 1: Link Security Shield -->
+        <section class="setting-card toggle-card shield-card">
+          <div class="card-info">
+            <label for="securityShieldToggle" class="card-label">Link Security Shield</label>
+            <p class="card-desc" id="securityShieldDesc">Inspect links locally &amp; gate risky URLs before load</p>
+          </div>
+          <div class="toggle-control">
+            <label class="switch" for="securityShieldToggle">
+              <input type="checkbox" id="securityShieldToggle" name="securityShieldEnabled" aria-describedby="securityShieldDesc" checked>
+              <span class="slider" aria-hidden="true"></span>
+              <span class="sr-only">Enable local link security shield</span>
+            </label>
+          </div>
+        </section>
+
+        <!-- Shield Section 2: Peek-Scoped Ad & Tracker Shield -->
+        <section class="setting-card toggle-card shield-card">
+          <div class="card-info">
+            <label for="adBlockInPeekToggle" class="card-label">Peek Ad &amp; Tracker Shield</label>
+            <p class="card-desc" id="adBlockInPeekDesc">Block ads &amp; trackers inside Peek previews only</p>
+          </div>
+          <div class="toggle-control">
+            <label class="switch" for="adBlockInPeekToggle">
+              <input type="checkbox" id="adBlockInPeekToggle" name="adBlockInPeek" aria-describedby="adBlockInPeekDesc" checked>
+              <span class="slider" aria-hidden="true"></span>
+              <span class="sr-only">Block ads and trackers inside Peek previews</span>
+            </label>
+          </div>
+        </section>
+
+        <!-- Shield Section 3: Local Protection Stats -->
+        <section class="setting-card stats-card" id="shieldStatsCard">
+          <div class="card-header-row">
+            <span class="card-label">Local Shield Activity</span>
+            <span class="card-hint">100% On-Device</span>
+          </div>
+          <div class="shield-stats-grid">
+            <div class="stat-box">
+              <span class="stat-value" id="statInspected">0</span>
+              <span class="stat-label">Inspected</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-value" id="statWarned">0</span>
+              <span class="stat-label">Gated</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-value" id="statTrackers">0</span>
+              <span class="stat-label">Trackers</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- Shield Section 4: Trusted Sites -->
+        <section class="setting-card site-card" id="trustedSitesSection">
+          <div class="card-header-row">
+            <span class="card-label">Trusted Domains</span>
+            <span class="card-hint">Bypass warning gate</span>
+          </div>
+          <p class="card-desc" id="trustedSitesEmptyHint">No trusted domains yet</p>
+          <div class="paused-sites-list" id="trustedSitesList"></div>
+        </section>
+      </div>
     </main>
 
     <!-- Footer -->

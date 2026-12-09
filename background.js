@@ -20,7 +20,10 @@ const DEFAULT_SETTINGS = {
   growAnimation: true,
   theme: 'dark',
   disabledSites: [],
-  youtubeEmbedFallback: false
+  youtubeEmbedFallback: false,
+  securityShieldEnabled: true,
+  adBlockInPeek: true,
+  trustedSites: []
 };
 
 /**
@@ -83,6 +86,15 @@ function normalizeDisabledSites(sites) {
     }
   }
   return Array.from(seen);
+}
+
+/**
+ * Normalizes an array of trusted site hostnames/URLs (deduplicated, capped at 200).
+ * @param {Array<string>} sites
+ * @returns {string[]}
+ */
+function normalizeTrustedSites(sites) {
+  return normalizeDisabledSites(sites);
 }
 
 /**
@@ -258,11 +270,17 @@ async function handleOpenTab(message, sender) {
 
   try {
     const tab = await createTab(createProps);
+    if (typeof sender?.tab?.id === 'number' && sender.tab.id >= 0) {
+      clearPeekSessionRules(sender.tab.id).catch(() => {});
+    }
     return { success: true, tabId: tab?.id };
   } catch (err) {
     // If failed with openerTabId (e.g. cross-window issues), fall back to basic creation
     if (createProps.openerTabId || createProps.index !== undefined) {
       const basicTab = await createTab({ url: sanitizedUrl, active: true });
+      if (typeof sender?.tab?.id === 'number' && sender.tab.id >= 0) {
+        clearPeekSessionRules(sender.tab.id).catch(() => {});
+      }
       return { success: true, tabId: basicTab?.id };
     }
     throw err;
@@ -365,30 +383,219 @@ function stripTrackingParameters(rawUrl) {
 }
 
 /**
- * Resolves a redirect or forwarder URL (such as t.co) to its canonical destination.
- * Follows HTTP 301/302 redirects, or parses HTML meta-refresh / location.replace for t.co responses.
- * Enforces a 3-second timeout, validates the destination protocol (http/https only),
- * and strips tracking parameters.
- * @param {string} rawUrl 
- * @param {chrome.runtime.MessageSender} [sender]
- * @returns {Promise<string>}
+ * Opaque shorteners requiring background hop resolution before previewing.
+ * Explicitly excludes youtu.be so official YouTube links load immediately.
  */
-async function resolveRedirectUrl(rawUrl, sender) {
-  const sanitized = validateAndSanitizeUrl(rawUrl, sender);
+const OPAQUE_SHORTENER_DOMAINS = Object.freeze([
+  't.co',
+  'bit.ly',
+  'bitly.com',
+  'tinyurl.com',
+  'goo.gl',
+  'ow.ly',
+  'is.gd',
+  'v.gd',
+  'buff.ly',
+  'rebrand.ly',
+  'rb.gy',
+  'shorturl.at',
+  'cutt.ly',
+  'lnkd.in',
+  'amzn.to',
+  'a.co',
+  'fb.me',
+  'instagr.am',
+  'redd.it',
+  't.ly',
+  's.id',
+  'tiny.cc',
+  'bl.ink',
+  'clck.ru',
+  'short.io',
+  'dub.sh',
+  'dub.co',
+  'qr.ae'
+]);
 
-  // If already a non-forwarder URL, return cleaned URL directly
+const SHORTENER_SET = new Set(OPAQUE_SHORTENER_DOMAINS);
+
+/**
+ * Checks whether a hostname matches a curated opaque link shortener.
+ * @param {string} hostname
+ * @returns {boolean}
+ */
+function isShortenerHostname(hostname) {
+  if (typeof hostname !== 'string' || !hostname.trim()) return false;
+  const clean = hostname.trim().toLowerCase().replace(/^www\./, '').replace(/\.+$/, '');
+  if (!clean) return false;
+  if (SHORTENER_SET.has(clean)) return true;
+  for (const domain of OPAQUE_SHORTENER_DOMAINS) {
+    if (clean.endsWith('.' + domain)) return true;
+  }
+  return false;
+}
+
+/**
+ * Checks whether a hostname is localhost, loopback, private LAN (RFC1918), or link-local.
+ * Used to block SSRF redirects from public shorteners into private networks.
+ * @param {string} hostname
+ * @returns {boolean}
+ */
+function isPrivateOrLocalHost(hostname) {
+  if (typeof hostname !== 'string' || !hostname.trim()) return false;
+  const clean = hostname.trim().toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
+  if (!clean) return false;
+
+  if (clean === 'localhost' || clean.endsWith('.localhost') || clean === '0.0.0.0' || clean === '::1') {
+    return true;
+  }
+
+  if (clean.includes(':')) {
+    if (/^(fc|fd)[0-9a-f]{2}:/i.test(clean) || /^fe[89ab][0-9a-f]:/i.test(clean) || clean === '::') {
+      return true;
+    }
+    const v4Mapped = clean.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/i);
+    if (v4Mapped) {
+      return isPrivateOrLocalHost(v4Mapped[1]);
+    }
+    return false;
+  }
+
+  const ipv4Match = clean.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (!ipv4Match) return false;
+  const a = Number(ipv4Match[1]);
+  const b = Number(ipv4Match[2]);
+  const c = Number(ipv4Match[3]);
+  const d = Number(ipv4Match[4]);
+  if ([a, b, c, d].some((n) => n < 0 || n > 255)) return false;
+
+  return a === 127 || a === 10 || (a === 192 && b === 168) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || a === 0;
+}
+
+/**
+ * Unwraps synchronous query-parameter redirect wrappers.
+ * @param {string} rawUrl
+ * @returns {string|null}
+ */
+function unwrapQueryRedirector(rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return null;
+  let parsed;
   try {
-    const parsed = new URL(sanitized);
-    const host = parsed.hostname.toLowerCase();
-    if (host !== 't.co' && !host.endsWith('.t.co')) {
-      return stripTrackingParameters(sanitized);
+    parsed = new URL(rawUrl.trim());
+  } catch {
+    return null;
+  }
+  const proto = parsed.protocol.toLowerCase();
+  if (proto !== 'http:' && proto !== 'https:') return null;
+
+  const sanitize = (cand) => {
+    if (typeof cand !== 'string' || !cand.trim()) return null;
+    try {
+      const p = new URL(cand.trim());
+      return (p.protocol === 'http:' || p.protocol === 'https:') ? p.href : null;
+    } catch {
+      return null;
+    }
+  };
+
+  const host = parsed.hostname.toLowerCase();
+  const pathname = parsed.pathname.toLowerCase();
+
+  if (host === 'l.facebook.com' || host === 'lm.facebook.com' || host === 'l.instagram.com') {
+    return sanitize(parsed.searchParams.get('u'));
+  }
+  if ((host === 'google.com' || host === 'www.google.com') && pathname === '/url') {
+    return sanitize(parsed.searchParams.get('q') || parsed.searchParams.get('url'));
+  }
+  if (host === 'out.reddit.com') {
+    return sanitize(parsed.searchParams.get('url'));
+  }
+  if (host === 'safelinks.protection.outlook.com' || host.endsWith('.safelinks.protection.outlook.com')) {
+    return sanitize(parsed.searchParams.get('url'));
+  }
+  if (host === 'urldefense.proofpoint.com' || host === 'urldefense.com' || host.endsWith('.urldefense.com')) {
+    const u = parsed.searchParams.get('u');
+    if (u) {
+      const v3Match = u.trim().match(/^__(https?:\/\/.+?)__;!/i);
+      if (v3Match && v3Match[1]) return sanitize(v3Match[1]);
+      try {
+        return sanitize(decodeURIComponent(u.trim().replace(/_/g, '/').replace(/-/g, '%')));
+      } catch {
+        return sanitize(u.trim().replace(/_/g, '/').replace(/-/g, '%'));
+      }
+    }
+    const v3PathMatch = parsed.href.match(/\/v3\/__(https?:\/\/.+?)__;!/i);
+    if (v3PathMatch && v3PathMatch[1]) return sanitize(v3PathMatch[1]);
+    return null;
+  }
+  return null;
+}
+
+/**
+ * Resolves a shortened or forwarder URL to its canonical destination while tracing hops.
+ * Enforces a bounded 5-hop cap, 2.5s timeout, strict http/https validation, and SSRF protection.
+ * @param {string} rawUrl
+ * @param {chrome.runtime.MessageSender} [sender]
+ * @returns {Promise<{ resolvedUrl: string, hops: string[], wasUnwrapped: boolean, blockedSsrf: boolean }>}
+ */
+async function resolveRedirectUrlDetailed(rawUrl, sender) {
+  const sanitized = validateAndSanitizeUrl(rawUrl, sender);
+  let current = sanitized;
+  const hops = [sanitized];
+  let wasUnwrapped = false;
+  let blockedSsrf = false;
+
+  // 1. Synchronous query-parameter unwrapper check
+  const syncUnwrapped = unwrapQueryRedirector(current);
+  if (syncUnwrapped) {
+    try {
+      const curHost = new URL(current).hostname;
+      const nextValidated = validateAndSanitizeUrl(syncUnwrapped, { url: current });
+      const nextHost = new URL(nextValidated).hostname;
+      if (!isPrivateOrLocalHost(curHost) && isPrivateOrLocalHost(nextHost)) {
+        blockedSsrf = true;
+        return {
+          resolvedUrl: stripTrackingParameters(current),
+          hops,
+          wasUnwrapped,
+          blockedSsrf
+        };
+      }
+      if (nextValidated !== current) {
+        current = nextValidated;
+        hops.push(current);
+        wasUnwrapped = true;
+      }
+    } catch {}
+  }
+
+  // 2. If current host is not an opaque shortener, return cleaned URL directly
+  try {
+    const parsed = new URL(current);
+    if (!isShortenerHostname(parsed.hostname)) {
+      return {
+        resolvedUrl: stripTrackingParameters(current),
+        hops,
+        wasUnwrapped,
+        blockedSsrf
+      };
     }
   } catch {
-    return stripTrackingParameters(sanitized);
+    return {
+      resolvedUrl: stripTrackingParameters(current),
+      hops,
+      wasUnwrapped,
+      blockedSsrf
+    };
   }
 
   if (typeof fetch !== 'function') {
-    return stripTrackingParameters(sanitized);
+    return {
+      resolvedUrl: stripTrackingParameters(current),
+      hops,
+      wasUnwrapped,
+      blockedSsrf
+    };
   }
 
   let controller = null;
@@ -399,62 +606,342 @@ async function resolveRedirectUrl(rawUrl, sender) {
     signal = controller.signal;
     timer = setTimeout(() => {
       try { controller.abort(); } catch {}
-    }, 3000);
+    }, 2500);
   }
+
+  const MAX_HOPS = 5;
+  const seenUrls = new Set([current]);
+
+  const tryAcceptNextHop = (candidateUrl) => {
+    const validated = validateAndSanitizeUrl(candidateUrl, { url: current });
+    const currentHost = new URL(current).hostname;
+    const nextHost = new URL(validated).hostname;
+    if (!isPrivateOrLocalHost(currentHost) && isPrivateOrLocalHost(nextHost)) {
+      blockedSsrf = true;
+      return { ok: false, ssrf: true };
+    }
+    return { ok: true, url: validated, nextHost, currentHost };
+  };
 
   try {
-    const response = await fetch(sanitized, {
-      method: 'GET',
-      redirect: 'follow',
-      headers: {
-        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
-      },
-      signal
-    });
-    if (timer) clearTimeout(timer);
+    for (let step = 0; step < MAX_HOPS; step++) {
+      const response = await fetch(current, {
+        method: 'GET',
+        redirect: 'manual',
+        headers: {
+          'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
+        },
+        signal
+      });
 
-    let destinationUrl = response.url;
+      const status = typeof response.status === 'number' ? response.status : 200;
 
-    // If destination is away from t.co, we followed an HTTP redirect
-    try {
-      if (destinationUrl) {
-        const destParsed = new URL(destinationUrl);
-        const destHost = destParsed.hostname.toLowerCase();
-        if (destHost !== 't.co' && !destHost.endsWith('.t.co')) {
-          const validated = validateAndSanitizeUrl(destinationUrl, sender);
-          return stripTrackingParameters(validated);
+      // A. Explicit 3xx Location header
+      if (status >= 300 && status < 400 && response.headers && typeof response.headers.get === 'function') {
+        const loc = response.headers.get('location');
+        if (loc && loc.trim()) {
+          try {
+            const hopRes = tryAcceptNextHop(loc.trim());
+            if (hopRes.ssrf) break;
+            if (hopRes.ok && !seenUrls.has(hopRes.url)) {
+              seenUrls.add(hopRes.url);
+              current = hopRes.url;
+              hops.push(current);
+              wasUnwrapped = true;
+              if (!isShortenerHostname(hopRes.nextHost)) {
+                break;
+              }
+              continue;
+            }
+          } catch {
+            break;
+          }
+        }
+        break;
+      }
+
+      // B. Auto-followed or mocked response.url leaving current URL
+      if (response.url && response.url !== current) {
+        try {
+          const hopRes = tryAcceptNextHop(response.url);
+          if (hopRes.ssrf) break;
+          if (hopRes.ok && hopRes.nextHost.toLowerCase() !== hopRes.currentHost.toLowerCase()) {
+            if (!seenUrls.has(hopRes.url)) {
+              seenUrls.add(hopRes.url);
+              current = hopRes.url;
+              hops.push(current);
+              wasUnwrapped = true;
+            }
+            if (!isShortenerHostname(hopRes.nextHost)) {
+              break;
+            }
+            continue;
+          }
+        } catch {}
+      }
+
+      // C. HTML meta-refresh or location.replace / location.href
+      if (typeof response.text === 'function') {
+        const rawBody = await response.text();
+        const body = typeof rawBody === 'string' ? rawBody.slice(0, 65536) : '';
+
+        let extracted = null;
+        const metaMatch = body.match(/<meta[^>]*http-equiv=["']?refresh["']?[^>]*content=["']?[0-9]*;\s*URL=([^"'>\s]+)["']?/i);
+        if (metaMatch && metaMatch[1]) {
+          extracted = metaMatch[1].trim().replace(/\\(['"/])/g, '$1');
+        } else {
+          const jsMatch = body.match(/location\.(?:replace|href)\s*\(?\s*["']([^"']+)["']\s*\)?/i);
+          if (jsMatch && jsMatch[1]) {
+            extracted = jsMatch[1].trim().replace(/\\(['"/])/g, '$1');
+          }
+        }
+
+        if (extracted) {
+          try {
+            const hopRes = tryAcceptNextHop(extracted);
+            if (hopRes.ssrf) break;
+            if (hopRes.ok && !seenUrls.has(hopRes.url)) {
+              seenUrls.add(hopRes.url);
+              current = hopRes.url;
+              hops.push(current);
+              wasUnwrapped = true;
+              if (!isShortenerHostname(hopRes.nextHost)) {
+                break;
+              }
+              continue;
+            }
+          } catch {
+            break;
+          }
         }
       }
-    } catch {}
 
-    // Otherwise, check response body for meta-refresh or location.replace
-    if (typeof response.text === 'function') {
-      const body = await response.text();
+      break;
+    }
+  } catch {
+    // Graceful fallback to last validated URL
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 
-      // 1. Meta refresh: <meta http-equiv="refresh" content="0;URL=https://...">
-      const metaMatch = body.match(/<meta[^>]*http-equiv=["']?refresh["']?[^>]*content=["']?[0-9]*;\s*URL=([^"'>\s]+)["']?/i);
-      if (metaMatch && metaMatch[1]) {
-        let extracted = metaMatch[1].trim();
-        extracted = extracted.replace(/\\(['"/])/g, '$1');
-        const validated = validateAndSanitizeUrl(extracted, sender);
-        return stripTrackingParameters(validated);
+  return {
+    resolvedUrl: stripTrackingParameters(current),
+    hops,
+    wasUnwrapped,
+    blockedSsrf
+  };
+}
+
+/**
+ * Resolves a redirect or forwarder URL (such as t.co, bit.ly, tinyurl.com) to its canonical destination string.
+ * @param {string} rawUrl
+ * @param {chrome.runtime.MessageSender} [sender]
+ * @returns {Promise<string>}
+ */
+async function resolveRedirectUrl(rawUrl, sender) {
+  const detail = await resolveRedirectUrlDetailed(rawUrl, sender);
+  return detail.resolvedUrl;
+}
+
+/* ==========================================================================
+   Peek-Scoped MV3 DeclarativeNetRequest Session Ad & Tracker Shield
+   ========================================================================== */
+
+const SESSION_RULE_ID_BASE = 10000;
+const SESSION_RULES_PER_TAB = 4;
+
+const AD_NETWORK_DOMAINS = Object.freeze([
+  'doubleclick.net', 'googlesyndication.com', 'googleadservices.com', 'googletagservices.com',
+  'adnxs.com', 'taboola.com', 'outbrain.com', 'criteo.com', 'criteo.net', 'pubmatic.com',
+  'rubiconproject.com', 'openx.net', 'casalemedia.com', 'amazon-adsystem.com', 'adsrvr.org',
+  'adform.net', 'media.net', 'mgid.com', 'revcontent.com', 'zemanta.com', 'sharethrough.com',
+  'triplelift.com', 'indexww.com', '33across.com', 'bidswitch.net', 'moatads.com',
+  'doubleverify.com', 'adsafeprotected.com', 'advertising.com', 'adroll.com', 'adcolony.com',
+  'applovin.com', 'yieldmo.com', 'teads.tv', 'smartadserver.com', 'sovrn.com', 'lijit.com',
+  'gumgum.com', 'kargo.com', 'nativo.com', 'spotxchange.com', 'springserve.com', 'turn.com',
+  'tapad.com', 'mathtag.com', 'agkn.com', 'rfihub.com', 'flashtalking.com', 'serving-sys.com',
+  '2mdn.net', 'admob.com', 'buysellads.com', 'carbonads.com', 'ethicalads.io', 'infolinks.com',
+  'kontera.com', 'mediavine.com', 'adthrive.com', 'raptive.com', 'ezoic.net', 'ezojs.com',
+  'nitro-ads.com', 'freestar.com', 'snigelweb.com', 'playwire.com', 'venatusmedia.com',
+  'primis.tech', 'connatix.com', 'jwpltx.com', 'adition.com', 'adzerk.net', 'appnexus.com',
+  'betweendigital.com', 'bluecava.com', 'contextweb.com', 'conversantmedia.com', 'districtm.io',
+  'emxdgt.com', 'e-planning.net', 'fastclick.net', 'fyber.com', 'innovid.com', 'lkqd.net',
+  'loopme.com', 'mobileadtrading.com', 'onetag-sys.com', 'playground.xyz', 'rhythmone.com',
+  'richaudience.com', 'seedtag.com', 'simpli.fi', 'sonobi.com', 'stickyadstv.com',
+  'tremorhub.com', 'tribalfusion.com', 'undertone.com', 'unrulymedia.com', 'videoamp.com',
+  'vungle.com', 'yahoo.net', 'yldbt.com', 'zedo.com'
+]);
+
+const TRACKER_ANALYTICS_DOMAINS = Object.freeze([
+  'google-analytics.com', 'googletagmanager.com', 'scorecardresearch.com', 'quantserve.com',
+  'hotjar.com', 'hotjar.io', 'fullstory.com', 'mixpanel.com', 'segment.io', 'segment.com',
+  'amplitude.com', 'clarity.ms', 'connect.facebook.net', 'pixel.facebook.com', 'ads-twitter.com',
+  'analytics.twitter.com', 'analytics.tiktok.com', 'chartbeat.com', 'chartbeat.net',
+  'newrelic.com', 'nr-data.net', 'mouseflow.com', 'crazyegg.com', 'luckyorange.com',
+  'heapanalytics.com', 'omtrdc.net', 'demdex.net', 'krxd.net', 'bluekai.com', 'rlcdn.com',
+  'branch.io', 'appsflyer.com', 'adjust.com', 'kochava.com', 'singular.net', 'bugsnag.com',
+  'logrocket.io', 'logrocket.com', 'pendo.io', 'intercom.io', 'drift.com', 'hs-analytics.net',
+  'hs-scripts.com', 'hsforms.net', 'js.hs-banner.com', 'marketo.net', 'mktoresp.com',
+  'pardot.com', 'kissmetrics.com', 'optimizely.com', 'vwo.com', 'visualwebsiteoptimizer.com',
+  'bat.bing.com', 'snap.licdn.com', 'px.ads.linkedin.com', 'ct.pinterest.com', 'sc-static.net',
+  'tr.snapchat.com', 'alb.reddit.com', 'events.redditmedia.com', 'parsely.com', 'permutive.com',
+  'permutive.app', 'piano.io', 'tinypass.com', 'sail-horizon.com', 'bounceexchange.com',
+  'bouncex.net', 'attn.tv', 'klaviyo.com', 'braze.com', 'onesignal.com', 'pushwoosh.com',
+  'addthis.com', 'sharethis.com', 'bizographics.com', 'clicktale.net', 'contentsquare.net',
+  'cpx.to', 'crwdcntrl.net', 'dotomi.com', 'everesttech.net', 'exelator.com', 'eyeota.net',
+  'footprintdns.com', 'imrworldwide.com', 'intentiq.com', 'liadm.com', 'lotame.com', 'mxpnl.com',
+  'narrativ.com', 'outbrainimg.com', 'quantcount.com'
+]);
+
+const POPUNDER_AND_NAG_DOMAINS = Object.freeze([
+  'popads.net', 'popcash.net', 'propellerads.com', 'exoclick.com', 'juicyads.com', 'adcash.com',
+  'hilltopads.net', 'clickadu.com', 'onclickalgo.com', 'trafficjunky.net', 'trafficstars.com',
+  'ero-advertising.com', 'plugrush.com', 'popunderjs.com', 'pushame.com', 'notifpush.com',
+  'cookielaw.org', 'cdn.cookielaw.org', 'onetrust.com', 'cookiebot.com', 'consent.cookiebot.com',
+  'consensu.org', 'quantcast.mgr.consensu.org', 'trustarc.com', 'consent.trustarc.com',
+  'didomi.io', 'sdk.privacy-center.org', 'osano.com', 'cmp.osano.com', 'sourcepoint.com',
+  'sp-prod.net', 'usercentrics.eu', 'app.usercentrics.eu', 'termly.io', 'iubenda.com',
+  'cdn.iubenda.com', 'cookieyes.com', 'cdn-cookieyes.com', 'complianz.io', 'evidon.com',
+  'betrad.com', 'transcend.io', 'civicuk.com', 'axeptio.eu', 'ketch.com', 'admiral.com',
+  'getadmiral.com', 'blockthrough.com'
+]);
+
+const YOUTUBE_MEDIA_PROTECTED_DOMAINS = Object.freeze([
+  'youtube.com', 'youtube-nocookie.com', 'youtu.be',
+  'googlevideo.com', 'ytimg.com', 'accounts.google.com'
+]);
+
+function getTabSessionRuleIds(tabId) {
+  if (typeof tabId !== 'number' || !Number.isFinite(tabId) || tabId < 0) return [];
+  const slot = Math.abs(Math.floor(tabId)) % 1000;
+  const base = SESSION_RULE_ID_BASE + (slot * SESSION_RULES_PER_TAB);
+  return [base, base + 1, base + 2, base + 3];
+}
+
+function buildPeekSessionRules(tabId, previewDomain) {
+  if (typeof tabId !== 'number' || !Number.isFinite(tabId) || tabId < 0) return [];
+  if (typeof previewDomain !== 'string' || !previewDomain.trim()) return [];
+  const cleanDomain = previewDomain.trim().toLowerCase().replace(/^www\./, '').replace(/\.+$/, '');
+  if (!cleanDomain || !/^[a-z0-9.-]+$/.test(cleanDomain)) return [];
+
+  const ruleIds = getTabSessionRuleIds(tabId);
+  const isYt = cleanDomain === 'youtube.com' || cleanDomain.endsWith('.youtube.com') ||
+    cleanDomain === 'youtu.be' || cleanDomain === 'youtube-nocookie.com';
+
+  const filterList = (list) => list.filter((d) => {
+    if (d === cleanDomain || cleanDomain.endsWith('.' + d)) return false;
+    if (isYt && YOUTUBE_MEDIA_PROTECTED_DOMAINS.includes(d)) return false;
+    return true;
+  });
+
+  const ads = filterList(AD_NETWORK_DOMAINS);
+  const trackers = filterList(TRACKER_ANALYTICS_DOMAINS);
+  const popNags = filterList(POPUNDER_AND_NAG_DOMAINS);
+
+  const rules = [];
+  if (ads.length > 0) {
+    rules.push({
+      id: ruleIds[0],
+      priority: 10,
+      action: { type: 'block' },
+      condition: {
+        tabIds: [tabId],
+        initiatorDomains: [cleanDomain],
+        requestDomains: ads,
+        domainType: 'thirdParty',
+        resourceTypes: ['script', 'image', 'sub_frame', 'xmlhttprequest', 'ping', 'media', 'font', 'stylesheet', 'other']
       }
+    });
+  }
+  if (trackers.length > 0) {
+    rules.push({
+      id: ruleIds[1],
+      priority: 10,
+      action: { type: 'block' },
+      condition: {
+        tabIds: [tabId],
+        initiatorDomains: [cleanDomain],
+        requestDomains: trackers,
+        domainType: 'thirdParty',
+        resourceTypes: ['script', 'image', 'xmlhttprequest', 'ping', 'sub_frame', 'other']
+      }
+    });
+  }
+  if (popNags.length > 0) {
+    rules.push({
+      id: ruleIds[2],
+      priority: 10,
+      action: { type: 'block' },
+      condition: {
+        tabIds: [tabId],
+        initiatorDomains: [cleanDomain],
+        requestDomains: popNags,
+        domainType: 'thirdParty',
+        resourceTypes: ['script', 'sub_frame', 'xmlhttprequest', 'stylesheet', 'other']
+      }
+    });
+  }
+  return rules;
+}
 
-      // 2. JavaScript location.replace("https:\/\/...") or location.href = "..."
-      const jsMatch = body.match(/location\.(?:replace|href)\s*\(?\s*["']([^"']+)["']\s*\)?/i);
-      if (jsMatch && jsMatch[1]) {
-        let extracted = jsMatch[1].trim();
-        extracted = extracted.replace(/\\(['"/])/g, '$1');
-        const validated = validateAndSanitizeUrl(extracted, sender);
-        return stripTrackingParameters(validated);
+/**
+ * Installs ephemeral peek-scoped DNR session rules for a given tab and preview domain.
+ * @param {number} tabId
+ * @param {string} previewDomain
+ * @returns {Promise<{ ruleCount: number, ruleIds: number[] }>}
+ */
+async function applyPeekSessionRules(tabId, previewDomain) {
+  const removeRuleIds = getTabSessionRuleIds(tabId);
+  const addRules = buildPeekSessionRules(tabId, previewDomain);
+  if (removeRuleIds.length === 0) return { ruleCount: 0, ruleIds: [] };
+
+  if (typeof chrome !== 'undefined' && chrome.declarativeNetRequest?.updateSessionRules) {
+    try {
+      await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds, addRules });
+    } catch (err) {
+      console.warn('[Peek Wave] updateSessionRules error:', err);
+      return { ruleCount: 0, ruleIds: [] };
+    }
+  }
+  return { ruleCount: addRules.length, ruleIds: addRules.map((r) => r.id) };
+}
+
+/**
+ * Removes all ephemeral peek-scoped DNR session rules owned by a tabId.
+ * @param {number} tabId
+ * @returns {Promise<void>}
+ */
+async function clearPeekSessionRules(tabId) {
+  const removeRuleIds = getTabSessionRuleIds(tabId);
+  if (removeRuleIds.length === 0) return;
+
+  if (typeof chrome !== 'undefined' && chrome.declarativeNetRequest?.updateSessionRules) {
+    try {
+      await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds, addRules: [] });
+    } catch {}
+  }
+}
+
+/**
+ * Sweeps all Peek Wave session rules across all tabs (used on startup/install/disable).
+ * @returns {Promise<void>}
+ */
+async function clearAllPeekSessionRules() {
+  if (typeof chrome === 'undefined' || !chrome.declarativeNetRequest?.updateSessionRules) return;
+  try {
+    let removeRuleIds = [];
+    if (typeof chrome.declarativeNetRequest.getSessionRules === 'function') {
+      const existing = await chrome.declarativeNetRequest.getSessionRules();
+      if (Array.isArray(existing)) {
+        removeRuleIds = existing
+          .map((r) => r?.id)
+          .filter((id) => typeof id === 'number' && id >= SESSION_RULE_ID_BASE && id < SESSION_RULE_ID_BASE + (1000 * SESSION_RULES_PER_TAB));
       }
     }
-
-    return stripTrackingParameters(sanitized);
-  } catch {
-    if (timer) clearTimeout(timer);
-    return stripTrackingParameters(sanitized);
-  }
+    if (removeRuleIds.length > 0) {
+      await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds, addRules: [] });
+    }
+  } catch {}
 }
 
 // Proactively clear framing caches on background initialization
@@ -472,6 +959,7 @@ if (typeof chrome !== 'undefined' && chrome.runtime?.onInstalled) {
     console.log(`[Peek Wave] Service Worker installed/updated. Reason: ${details?.reason}`);
     await initializeStorageDefaults();
     await clearFramingCaches();
+    await clearAllPeekSessionRules();
   });
 }
 
@@ -481,6 +969,7 @@ if (typeof chrome !== 'undefined' && chrome.runtime?.onStartup) {
    */
   chrome.runtime.onStartup.addListener(async () => {
     await clearFramingCaches();
+    await clearAllPeekSessionRules();
   });
 }
 
@@ -522,17 +1011,27 @@ if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
 
     // Handle GET_SETTINGS request
     if (action === 'GET_SETTINGS' || action === 'getSettings') {
-      readStorage(['enabled', 'modifierKey', 'modalSize', 'sizePreset', 'growAnimation', 'theme', 'disabledSites', 'youtubeEmbedFallback'])
+      readStorage([
+        'enabled', 'modifierKey', 'modalSize', 'sizePreset', 'growAnimation',
+        'theme', 'disabledSites', 'youtubeEmbedFallback',
+        'securityShieldEnabled', 'adBlockInPeek', 'trustedSites'
+      ])
         .then((settings) => {
           const resolvedSettings = {
             theme: DEFAULT_SETTINGS.theme,
             disabledSites: [],
             youtubeEmbedFallback: DEFAULT_SETTINGS.youtubeEmbedFallback,
+            securityShieldEnabled: DEFAULT_SETTINGS.securityShieldEnabled,
+            adBlockInPeek: DEFAULT_SETTINGS.adBlockInPeek,
+            trustedSites: [],
             ...settings
           };
           resolvedSettings.theme = normalizeTheme(resolvedSettings.theme || DEFAULT_SETTINGS.theme);
           resolvedSettings.disabledSites = normalizeDisabledSites(resolvedSettings.disabledSites);
           resolvedSettings.youtubeEmbedFallback = Boolean(resolvedSettings.youtubeEmbedFallback);
+          resolvedSettings.securityShieldEnabled = resolvedSettings.securityShieldEnabled !== false;
+          resolvedSettings.adBlockInPeek = resolvedSettings.adBlockInPeek !== false;
+          resolvedSettings.trustedSites = normalizeTrustedSites(resolvedSettings.trustedSites);
           sendResponse({ success: true, settings: resolvedSettings });
         })
         .catch((err) => {
@@ -555,9 +1054,15 @@ if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
 
     // Handle RESOLVE_URL / resolveUrl / UNWRAP_URL action
     if (action === 'RESOLVE_URL' || action === 'resolveUrl' || action === 'UNWRAP_URL') {
-      resolveRedirectUrl(message.url, sender)
-        .then((resolvedUrl) => {
-          sendResponse({ success: true, resolvedUrl });
+      resolveRedirectUrlDetailed(message.url, sender)
+        .then((detail) => {
+          sendResponse({
+            success: true,
+            resolvedUrl: detail.resolvedUrl,
+            hops: detail.hops,
+            wasUnwrapped: detail.wasUnwrapped,
+            blockedSsrf: detail.blockedSsrf
+          });
         })
         .catch((err) => {
           sendResponse({ success: false, error: err.message || String(err), fallbackUrl: message.url });
@@ -565,7 +1070,107 @@ if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
       return true;
     }
 
+    // Handle PEEK_SHIELD_START / PEEK_SHIELD_STOP direct message fallback
+    if (action === 'PEEK_SHIELD_START') {
+      const tabId = typeof message.tabId === 'number' ? message.tabId : sender?.tab?.id;
+      if (typeof tabId !== 'number' || tabId < 0) {
+        sendResponse({ success: false, armed: false });
+        return false;
+      }
+      readStorage(['enabled', 'adBlockInPeek'])
+        .then(async (settings) => {
+          const isEnabled = settings.enabled !== false;
+          const isAdBlock = message.force ? true : (settings.adBlockInPeek !== false);
+          if (!isEnabled || !isAdBlock) {
+            await clearPeekSessionRules(tabId);
+            sendResponse({ success: true, armed: false, ruleCount: 0 });
+            return;
+          }
+          const result = await applyPeekSessionRules(tabId, message.previewDomain);
+          sendResponse({ success: true, armed: result.ruleCount > 0, ...result });
+        })
+        .catch((err) => {
+          sendResponse({ success: false, armed: false, error: err.message || String(err) });
+        });
+      return true;
+    }
+
+    if (action === 'PEEK_SHIELD_STOP') {
+      const tabId = typeof message.tabId === 'number' ? message.tabId : sender?.tab?.id;
+      if (typeof tabId === 'number' && tabId >= 0) {
+        clearPeekSessionRules(tabId)
+          .then(() => sendResponse({ success: true }))
+          .catch((err) => sendResponse({ success: false, error: err.message || String(err) }));
+        return true;
+      }
+      sendResponse({ success: true });
+      return false;
+    }
+
     return false;
+  });
+}
+
+if (typeof chrome !== 'undefined' && chrome.runtime?.onConnect?.addListener) {
+  /**
+   * Dedicated Peek Shield port listener for atomic peek-scoped ad-block session lifecycle.
+   */
+  chrome.runtime.onConnect.addListener((port) => {
+    if (!port || port.name !== 'peek-wave-shield') return;
+    const portTabId = typeof port.sender?.tab?.id === 'number' ? port.sender.tab.id : null;
+
+    if (port.onMessage && typeof port.onMessage.addListener === 'function') {
+      port.onMessage.addListener(async (msg) => {
+        if (!msg || typeof msg !== 'object') return;
+        const tabId = typeof msg.tabId === 'number' ? msg.tabId : portTabId;
+        if (msg.action === 'PEEK_SHIELD_START') {
+          if (typeof tabId !== 'number' || tabId < 0) {
+            try { port.postMessage({ success: false, armed: false }); } catch {}
+            return;
+          }
+          try {
+            const settings = await readStorage(['enabled', 'adBlockInPeek']);
+            const isEnabled = settings.enabled !== false;
+            const isAdBlock = msg.force ? true : (settings.adBlockInPeek !== false);
+            if (!isEnabled || !isAdBlock) {
+              await clearPeekSessionRules(tabId);
+              try { port.postMessage({ success: true, armed: false, ruleCount: 0 }); } catch {}
+              return;
+            }
+            const result = await applyPeekSessionRules(tabId, msg.previewDomain);
+            try { port.postMessage({ success: true, armed: result.ruleCount > 0, ...result }); } catch {}
+          } catch {
+            try { port.postMessage({ success: false, armed: false }); } catch {}
+          }
+        } else if (msg.action === 'PEEK_SHIELD_STOP') {
+          if (typeof tabId === 'number' && tabId >= 0) {
+            await clearPeekSessionRules(tabId);
+          }
+        }
+      });
+    }
+
+    if (port.onDisconnect && typeof port.onDisconnect.addListener === 'function') {
+      port.onDisconnect.addListener(() => {
+        if (typeof portTabId === 'number' && portTabId >= 0) {
+          clearPeekSessionRules(portTabId).catch(() => {});
+        }
+      });
+    }
+  });
+}
+
+if (typeof chrome !== 'undefined' && chrome.tabs?.onRemoved?.addListener) {
+  chrome.tabs.onRemoved.addListener((tabId) => {
+    clearPeekSessionRules(tabId).catch(() => {});
+  });
+}
+
+if (typeof chrome !== 'undefined' && chrome.tabs?.onUpdated?.addListener) {
+  chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+    if (changeInfo && changeInfo.url) {
+      clearPeekSessionRules(tabId).catch(() => {});
+    }
   });
 }
 
@@ -584,6 +1189,12 @@ if (typeof chrome !== 'undefined' && chrome.storage?.onChanged) {
       }).catch((err) => {
         console.warn('[Peek Wave] Failed to update declarative ruleset state:', err);
       });
+      if (!isEnabled) {
+        clearAllPeekSessionRules().catch(() => {});
+      }
+    }
+    if (changes.adBlockInPeek && changes.adBlockInPeek.newValue === false) {
+      clearAllPeekSessionRules().catch(() => {});
     }
   });
 }
@@ -591,9 +1202,18 @@ if (typeof chrome !== 'undefined' && chrome.storage?.onChanged) {
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     DEFAULT_SETTINGS,
+    OPAQUE_SHORTENER_DOMAINS,
+    AD_NETWORK_DOMAINS,
+    TRACKER_ANALYTICS_DOMAINS,
+    POPUNDER_AND_NAG_DOMAINS,
+    YOUTUBE_MEDIA_PROTECTED_DOMAINS,
     normalizeTheme,
     normalizeHostname,
     normalizeDisabledSites,
+    normalizeTrustedSites,
+    isShortenerHostname,
+    isPrivateOrLocalHost,
+    unwrapQueryRedirector,
     getStorageArea,
     readStorage,
     writeStorage,
@@ -602,7 +1222,13 @@ if (typeof module !== 'undefined' && module.exports) {
     createTab,
     handleOpenTab,
     clearFramingCaches,
+    resolveRedirectUrlDetailed,
     resolveRedirectUrl,
-    stripTrackingParameters
+    stripTrackingParameters,
+    getTabSessionRuleIds,
+    buildPeekSessionRules,
+    applyPeekSessionRules,
+    clearPeekSessionRules,
+    clearAllPeekSessionRules
   };
 }
