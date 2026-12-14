@@ -223,6 +223,7 @@ const MODAL_CSS_TEXT = `
   border-radius: 12px !important;
   overflow: hidden !important;
   position: relative !important;
+  pointer-events: auto !important;
   box-shadow: var(--peek-shadow-glass, 0 24px 56px rgba(0, 0, 0, 0.65), inset 0 1px 1px 0 rgba(255, 255, 255, 0.25)) !important;
   animation: peek-scale-in 160ms cubic-bezier(0.16, 1, 0.3, 1) forwards !important;
   transform: translateZ(0);
@@ -257,6 +258,76 @@ const MODAL_CSS_TEXT = `
 
 .peek-wave-modal.peek-interacting .peek-wave-iframe {
   pointer-events: none !important;
+}
+
+/* Side-Peek Dock & Pinned Host Unlock States */
+:host(.peek-pinned) {
+  pointer-events: none !important;
+}
+
+.peek-wave-backdrop.peek-pinned {
+  pointer-events: none !important;
+  background-color: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+.peek-wave-backdrop.peek-dock-right {
+  justify-content: flex-end !important;
+  align-items: stretch !important;
+  padding: 12px !important;
+}
+
+.peek-wave-backdrop.peek-dock-left {
+  justify-content: flex-start !important;
+  align-items: stretch !important;
+  padding: 12px !important;
+}
+
+.peek-wave-modal.peek-dock-right,
+.peek-wave-modal.peek-dock-left {
+  width: var(--peek-dock-w, min(520px, 46vw)) !important;
+  height: 100% !important;
+  max-width: 78vw !important;
+  min-width: 340px !important;
+  animation: none !important;
+  transform: translateZ(0) !important;
+}
+
+.peek-wave-modal.peek-dock-right .peek-wave-header,
+.peek-wave-modal.peek-dock-left .peek-wave-header {
+  cursor: default !important;
+}
+
+.peek-wave-modal.peek-dock-right .peek-wave-resize-handle,
+.peek-wave-modal.peek-dock-left .peek-wave-resize-handle {
+  display: none !important;
+}
+
+.peek-wave-dock-resize {
+  display: none !important;
+  position: absolute !important;
+  top: 0 !important;
+  bottom: 0 !important;
+  width: 8px !important;
+  z-index: 12 !important;
+  cursor: ew-resize !important;
+  background: transparent !important;
+  transition: background-color 0.15s ease !important;
+}
+
+.peek-wave-modal.peek-dock-right .peek-wave-dock-resize {
+  display: block !important;
+  left: 0 !important;
+}
+
+.peek-wave-modal.peek-dock-left .peek-wave-dock-resize {
+  display: block !important;
+  right: 0 !important;
+}
+
+.peek-wave-dock-resize:hover {
+  background: var(--peek-btn-hover, rgba(255, 255, 255, 0.11)) !important;
 }
 
 /* --------------------------------------------------------------------------
@@ -457,6 +528,13 @@ const MODAL_CSS_TEXT = `
 .peek-wave-btn-close:hover {
   background: var(--peek-btn-close-hover, rgba(255, 255, 255, 0.18)) !important;
   color: var(--peek-btn-close-color, #ffffff) !important;
+}
+
+.peek-wave-btn-dock.is-active,
+.peek-wave-btn-pin.is-active {
+  background: var(--peek-domain-active, rgba(255, 255, 255, 0.16)) !important;
+  color: var(--peek-text-primary, #ffffff) !important;
+  border: 1px solid var(--peek-domain-border, rgba(255, 255, 255, 0.35)) !important;
 }
 
 /* YouTube Embed Mode Switch Pill */
@@ -1113,7 +1191,13 @@ const DEFAULT_SETTINGS = {
   youtubeEmbedFallback: false,
   securityShieldEnabled: true,
   adBlockInPeek: true,
-  trustedSites: []
+  trustedSites: [],
+  triggerLongPress: true,
+  longPressDelayMs: 450,
+  triggerDragLink: true,
+  triggerHoverModifier: false,
+  contextMenuEnabled: true,
+  defaultDockMode: 'center'
 };
 
 function resolveSecurityEngine() {
@@ -1133,6 +1217,12 @@ let activeSettings = { ...DEFAULT_SETTINGS };
 
 // Singleton active preview modal instance
 let currentModal = null;
+
+// Transient multi-trigger activation states (zero idle window listeners)
+let activeLongPress = null;
+let suppressNextClick = null;
+let activeLinkDrag = null;
+let activeHover = null;
 
 /**
  * W3C XLink XML Namespace URI for SVG anchor resolution.
@@ -1185,6 +1275,8 @@ function normalizeTheme(theme) {
 
 const VALID_MODAL_SIZES = ['compact', 'default', 'large'];
 const SIZE_CYCLE_ORDER = ['compact', 'default', 'large'];
+const VALID_DOCK_MODES = ['center', 'right', 'left'];
+const DOCK_CYCLE_ORDER = ['center', 'right', 'left'];
 
 /**
  * Normalizes modal size preset string to 'compact' | 'default' | 'large'.
@@ -1195,6 +1287,29 @@ function normalizeModalSize(size) {
   if (typeof size !== 'string') return 'default';
   const clean = size.trim().toLowerCase();
   return VALID_MODAL_SIZES.includes(clean) ? clean : 'default';
+}
+
+/**
+ * Normalizes dock layout mode to 'center' | 'right' | 'left'.
+ * @param {string} mode
+ * @returns {'center'|'right'|'left'}
+ */
+function normalizeDockMode(mode) {
+  if (typeof mode !== 'string') return 'center';
+  const clean = mode.trim().toLowerCase();
+  return VALID_DOCK_MODES.includes(clean) ? clean : 'center';
+}
+
+/**
+ * Normalizes long-press delay in milliseconds, clamped between 250ms and 1000ms.
+ * @param {number|string} ms
+ * @returns {number}
+ */
+function normalizeLongPressDelay(ms) {
+  if (ms === null || ms === undefined || ms === '') return DEFAULT_SETTINGS.longPressDelayMs;
+  const num = Number(ms);
+  if (!Number.isFinite(num)) return DEFAULT_SETTINGS.longPressDelayMs;
+  return Math.round(Math.max(250, Math.min(1000, num)));
 }
 
 /**
@@ -1347,6 +1462,117 @@ function removeStyleProp(el, prop) {
   } else {
     delete el.style[prop];
   }
+}
+
+/**
+ * Updates inline pointer-events on #peek-wave-host with !important so pinned host-unlock
+ * overrides base inline styles in real Chromium and updates simulated DOM style objects.
+ * @param {Element} hostEl
+ * @param {'auto'|'none'} value
+ */
+function setHostPointerEvents(hostEl, value) {
+  if (!hostEl || !hostEl.style) return;
+  if (typeof hostEl.style.setProperty === 'function') {
+    hostEl.style.setProperty('pointer-events', value, 'important');
+    return;
+  }
+  hostEl.style.pointerEvents = value;
+  hostEl.style['pointer-events'] = value;
+  if (typeof hostEl.style.cssText === 'string') {
+    if (/pointer-events\s*:/i.test(hostEl.style.cssText)) {
+      hostEl.style.cssText = hostEl.style.cssText.replace(/pointer-events\s*:[^;]+;?/i, `pointer-events: ${value} !important;`);
+    } else {
+      hostEl.style.cssText = `${hostEl.style.cssText} pointer-events: ${value} !important;`;
+    }
+  }
+}
+
+/**
+ * Checks whether an event target originates inside Peek Wave's Shadow DOM container.
+ * @param {EventTarget} target
+ * @param {Event} [evt]
+ * @returns {boolean}
+ */
+function isTargetInsidePeekHost(target, evt) {
+  if (evt && typeof evt.composedPath === 'function') {
+    try {
+      const path = evt.composedPath();
+      if (Array.isArray(path)) {
+        for (let i = 0; i < path.length; i++) {
+          const node = path[i];
+          if (node && (node.id === 'peek-wave-host' || node.tagName === 'PEEK-WAVE-CONTAINER')) {
+            return true;
+          }
+        }
+      }
+    } catch {}
+  }
+  let curr = target;
+  while (curr) {
+    if (curr.id === 'peek-wave-host' || curr.tagName === 'PEEK-WAVE-CONTAINER') {
+      return true;
+    }
+    curr = curr.parentNode || curr.host || null;
+  }
+  return false;
+}
+
+/**
+ * Evaluates whether an element is an interactive form field or contenteditable region.
+ * @param {Element} el
+ * @returns {boolean}
+ */
+function isEditableElement(el) {
+  if (!el || el.nodeType !== 1) return false;
+  const tag = String(el.tagName || '').toUpperCase();
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  if (el.isContentEditable) return true;
+  if (typeof el.getAttribute === 'function') {
+    const ce = el.getAttribute('contenteditable');
+    if (ce === '' || ce === 'true' || ce === 'plaintext-only') return true;
+  }
+  return false;
+}
+
+/**
+ * Computes link bounding box coordinates for zoom-from-origin animation.
+ * @param {Element} anchor
+ * @param {MouseEvent} [e]
+ * @returns {{ left: number, top: number, width: number, height: number }|null}
+ */
+function computeLinkRect(anchor, e) {
+  let linkRect = null;
+  if (anchor) {
+    if (typeof anchor.getClientRects === 'function' && e && typeof e.clientX === 'number') {
+      try {
+        const rects = anchor.getClientRects();
+        for (let i = 0; i < rects.length; i++) {
+          const r = rects[i];
+          if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) {
+            linkRect = { left: r.left, top: r.top, width: r.width, height: r.height };
+            break;
+          }
+        }
+      } catch {}
+    }
+    if (!linkRect && typeof anchor.getBoundingClientRect === 'function') {
+      try {
+        const r = anchor.getBoundingClientRect();
+        if (r && (r.width > 0 || r.height > 0 || r.top > 0 || r.left > 0)) {
+          linkRect = { left: r.left, top: r.top, width: r.width, height: r.height };
+        }
+      } catch {}
+    }
+  }
+  if (!linkRect && e && typeof e.clientX === 'number' && typeof e.clientY === 'number' && (e.clientX > 0 || e.clientY > 0)) {
+    linkRect = {
+      left: Math.max(0, e.clientX - 40),
+      top: Math.max(0, e.clientY - 12),
+      width: 80,
+      height: 24
+    };
+  }
+  return linkRect;
 }
 
 /**
@@ -1796,8 +2022,14 @@ function teardownModal(win, options) {
     headerDragHandler,
     resizeHandle,
     resizeStartHandler,
+    dockResizeHandle,
+    dockResizeStartHandler,
     sizeBtn,
     sizeCycleHandler,
+    dockBtn,
+    dockClickHandler,
+    pinBtn,
+    pinClickHandler,
     ytModeBtn,
     ytModeHandler,
     closeBtn,
@@ -1899,6 +2131,15 @@ function teardownModal(win, options) {
   if (resizeHandle && resizeStartHandler) {
     resizeHandle.removeEventListener('mousedown', resizeStartHandler);
   }
+  if (dockResizeHandle && dockResizeStartHandler) {
+    dockResizeHandle.removeEventListener('mousedown', dockResizeStartHandler);
+  }
+  if (dockBtn && dockClickHandler) {
+    dockBtn.removeEventListener('click', dockClickHandler);
+  }
+  if (pinBtn && pinClickHandler) {
+    pinBtn.removeEventListener('click', pinClickHandler);
+  }
   if (domainSpan) {
     if (domainClickHandler) {
       domainSpan.removeEventListener('click', domainClickHandler);
@@ -1992,6 +2233,7 @@ function teardownModal(win, options) {
     modalRef[key] = null;
   }
   currentModal = null;
+  cancelAllPendingTriggers();
 
   resumeHostVideos(videosToResume);
 }
@@ -2340,6 +2582,9 @@ function mountModal(arg0, arg1, arg2) {
   const priorPausedHostVideos = (currentModal && Array.isArray(currentModal.pausedHostVideos))
     ? currentModal.pausedHostVideos.slice()
     : [];
+  const priorDockMode = currentModal ? (currentModal.dockMode || 'center') : null;
+  const priorDockWidth = currentModal ? currentModal.dockWidth : null;
+  const priorIsPinned = currentModal ? Boolean(currentModal.isPinned) : null;
 
   // Preemptively tear down any existing modal without resuming host video yet
   if (currentModal) {
@@ -2414,6 +2659,15 @@ function mountModal(arg0, arg1, arg2) {
   }
 
   const sizePreset = normalizeModalSize(options.sizePreset || activeSettings.sizePreset || activeSettings.modalSize || 'default');
+  let dockMode = options.dockMode !== undefined
+    ? normalizeDockMode(options.dockMode)
+    : (priorDockMode !== null ? priorDockMode : normalizeDockMode(activeSettings.defaultDockMode));
+  let dockWidth = (typeof options.dockWidth === 'number' && Number.isFinite(options.dockWidth))
+    ? options.dockWidth
+    : (typeof priorDockWidth === 'number' ? priorDockWidth : null);
+  let isPinned = options.isPinned !== undefined
+    ? Boolean(options.isPinned)
+    : (priorIsPinned !== null ? priorIsPinned : (dockMode !== 'center'));
   const currentTheme = normalizeTheme(options.theme || activeSettings.theme || 'dark');
   const useEmbedFallback = Boolean(
     options.youtubeEmbedFallback !== undefined
@@ -2466,8 +2720,8 @@ function mountModal(arg0, arg1, arg2) {
     height: win.innerHeight || (docEl && docEl.clientHeight) || 768
   });
 
-  // Apply smooth grow animation from link coordinates if enabled
-  const shouldGrow = Boolean((options.growAnimation !== undefined ? options.growAnimation : (activeSettings.growAnimation !== false)) && options.linkRect);
+  // Apply smooth grow animation from link coordinates if enabled (centered mode only)
+  const shouldGrow = Boolean((options.growAnimation !== undefined ? options.growAnimation : (activeSettings.growAnimation !== false)) && options.linkRect && dockMode === 'center');
   if (shouldGrow && options.linkRect) {
     const { width: viewportWidth, height: viewportHeight } = getViewportDims();
     const { width: targetWidth, height: targetHeight } = getPresetDimensions(sizePreset, viewportWidth, viewportHeight);
@@ -2564,6 +2818,97 @@ function mountModal(arg0, arg1, arg2) {
   ytModeBtn.textContent = 'Embed';
   ytModeBtn.setAttribute('aria-pressed', 'false');
 
+  // Dock Position Cycle Button (kept outside .peek-wave-header-actions to preserve 3-button contract)
+  const formatDockLabel = (dm) => {
+    if (dm === 'right') return 'Right';
+    if (dm === 'left') return 'Left';
+    return 'Center';
+  };
+  const dockBtn = doc.createElement('button');
+  dockBtn.type = 'button';
+  dockBtn.className = 'peek-wave-btn peek-wave-btn-dock';
+  dockBtn.setAttribute('data-dock-mode', dockMode);
+  const dockSvg = createSvgElement(doc, 'peek-icon-dock', [
+    { tag: 'rect', attrs: { x: '3', y: '3', width: '18', height: '18', rx: '2', ry: '2' } },
+    { tag: 'line', attrs: { x1: '15', y1: '3', x2: '15', y2: '21' } }
+  ]);
+  dockBtn.appendChild(dockSvg);
+
+  // Pin / Unlock Background Button (kept outside .peek-wave-header-actions to preserve 3-button contract)
+  const pinBtn = doc.createElement('button');
+  pinBtn.type = 'button';
+  pinBtn.className = 'peek-wave-btn peek-wave-btn-pin';
+  const pinSvg = createSvgElement(doc, 'peek-icon-pin', [
+    { tag: 'path', attrs: { d: 'M12 17v5' } },
+    { tag: 'path', attrs: { d: 'M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z' } }
+  ]);
+  pinBtn.appendChild(pinSvg);
+
+  const applyPinState = (nextPinned) => {
+    isPinned = Boolean(nextPinned);
+    backdrop.classList.toggle('peek-pinned', isPinned);
+    hostElement.classList.toggle('peek-pinned', isPinned);
+    setHostPointerEvents(hostElement, isPinned ? 'none' : 'auto');
+    pinBtn.classList.toggle('is-active', isPinned);
+    pinBtn.setAttribute('aria-pressed', isPinned ? 'true' : 'false');
+    pinBtn.title = isPinned ? 'Unpin Preview (Lock background)' : 'Pin Preview (Browse host page behind)';
+    pinBtn.setAttribute('aria-label', isPinned ? 'Unpin preview and restore backdrop overlay' : 'Pin preview open while interacting with host page');
+    if (currentModal) {
+      currentModal.isPinned = isPinned;
+    }
+  };
+
+  const applyDockMode = (nextMode, autoPinOnDock = true) => {
+    dockMode = normalizeDockMode(nextMode);
+    backdrop.classList.remove('peek-dock-right', 'peek-dock-left');
+    modalWin.classList.remove('peek-dock-right', 'peek-dock-left');
+    if (dockMode !== 'center') {
+      backdrop.classList.add(`peek-dock-${dockMode}`);
+      modalWin.classList.add(`peek-dock-${dockMode}`);
+      modalWin.classList.remove('peek-positioned', 'peek-custom-sized', 'peek-animate-grow');
+      removeStyleProp(modalWin, '--peek-drag-x');
+      removeStyleProp(modalWin, '--peek-drag-y');
+      removeStyleProp(modalWin, '--peek-custom-w');
+      removeStyleProp(modalWin, '--peek-custom-h');
+      if (typeof dockWidth === 'number') {
+        setStyleProp(modalWin, '--peek-dock-w', `${dockWidth}px`);
+      }
+      if (autoPinOnDock) {
+        applyPinState(true);
+      }
+    } else {
+      removeStyleProp(modalWin, '--peek-dock-w');
+      if (autoPinOnDock) {
+        applyPinState(false);
+      }
+    }
+    dockBtn.classList.toggle('is-active', dockMode !== 'center');
+    dockBtn.setAttribute('data-dock-mode', dockMode);
+    dockBtn.title = `Dock: ${formatDockLabel(dockMode)} (Click to cycle)`;
+    dockBtn.setAttribute('aria-label', `Cycle preview dock position (current: ${dockMode})`);
+    if (currentModal) {
+      currentModal.dockMode = dockMode;
+      currentModal.dragX = 0;
+      currentModal.dragY = 0;
+      currentModal.customWidth = null;
+      currentModal.customHeight = null;
+    }
+  };
+
+  const dockClickHandler = (e) => {
+    e.stopPropagation();
+    const idx = DOCK_CYCLE_ORDER.indexOf(dockMode);
+    const nextDock = DOCK_CYCLE_ORDER[(idx + 1) % DOCK_CYCLE_ORDER.length];
+    applyDockMode(nextDock, true);
+  };
+  dockBtn.addEventListener('click', dockClickHandler);
+
+  const pinClickHandler = (e) => {
+    e.stopPropagation();
+    applyPinState(!isPinned);
+  };
+  pinBtn.addEventListener('click', pinClickHandler);
+
   // Quick Size Preset Cycle Button (kept outside .peek-wave-header-actions to preserve 3-button contract)
   const formatSizeLabel = (sz) => sz.charAt(0).toUpperCase() + sz.slice(1);
   const sizeBtn = doc.createElement('button');
@@ -2582,6 +2927,9 @@ function mountModal(arg0, arg1, arg2) {
 
   const sizeCycleHandler = (e) => {
     e.stopPropagation();
+    if (currentModal && currentModal.dockMode && currentModal.dockMode !== 'center') {
+      applyDockMode('center', true);
+    }
     const cur = currentModal?.sizePreset || sizePreset;
     const idx = SIZE_CYCLE_ORDER.indexOf(cur);
     const nextSize = SIZE_CYCLE_ORDER[(idx + 1) % SIZE_CYCLE_ORDER.length];
@@ -2733,6 +3081,8 @@ function mountModal(arg0, arg1, arg2) {
   headerActions.appendChild(closeBtn);
 
   headerRight.appendChild(ytModeBtn);
+  headerRight.appendChild(dockBtn);
+  headerRight.appendChild(pinBtn);
   headerRight.appendChild(sizeBtn);
   headerRight.appendChild(headerActions);
 
@@ -3294,6 +3644,7 @@ function mountModal(arg0, arg1, arg2) {
 
   // Header Drag-to-Move
   const headerDragHandler = (e) => {
+    if (currentModal && currentModal.dockMode && currentModal.dockMode !== 'center') return;
     if (e.button !== undefined && e.button !== 0) return;
     if (e.target && typeof e.target.closest === 'function') {
       if (e.target.closest('button') || e.target.closest('.peek-wave-domain') || e.target.closest('.peek-wave-path')) {
@@ -3416,6 +3767,64 @@ function mountModal(arg0, arg1, arg2) {
   };
   resizeHandle.addEventListener('mousedown', resizeStartHandler);
 
+  // Side-Peek Dock inner-edge horizontal resize handle
+  const dockResizeHandle = doc.createElement('div');
+  dockResizeHandle.className = 'peek-wave-dock-resize';
+  dockResizeHandle.setAttribute('aria-hidden', 'true');
+
+  const dockResizeStartHandler = (e) => {
+    if (e.button !== undefined && e.button !== 0) return;
+    const modalRef = currentModal;
+    const activeDock = (modalRef && modalRef.dockMode) || dockMode;
+    if (activeDock !== 'right' && activeDock !== 'left') return;
+
+    e.preventDefault();
+    e.stopPropagation();
+    detachActiveInteractionListeners();
+
+    const { width: viewportWidth } = getViewportDims();
+    let startWidth = typeof dockWidth === 'number'
+      ? dockWidth
+      : Math.min(520, Math.round(viewportWidth * 0.46));
+    if (typeof modalWin.getBoundingClientRect === 'function') {
+      try {
+        const rect = modalWin.getBoundingClientRect();
+        if (rect && rect.width > 0) {
+          startWidth = rect.width;
+        }
+      } catch {}
+    }
+
+    const startClientX = typeof e.clientX === 'number' ? e.clientX : 0;
+    const minW = 340;
+    const maxW = Math.max(minW, Math.round(viewportWidth * 0.78));
+
+    modalWin.classList.add('peek-interacting');
+    setStyleProp(modalWin, '--peek-dock-w', `${Math.round(startWidth)}px`);
+
+    const onMove = (moveEvt) => {
+      if (!currentModal || currentModal !== modalRef) return;
+      const moveX = typeof moveEvt.clientX === 'number' ? moveEvt.clientX : startClientX;
+      const delta = activeDock === 'right' ? (startClientX - moveX) : (moveX - startClientX);
+      const nextW = Math.round(Math.max(minW, Math.min(maxW, startWidth + delta)));
+      dockWidth = nextW;
+      modalRef.dockWidth = nextW;
+      setStyleProp(modalWin, '--peek-dock-w', `${nextW}px`);
+    };
+
+    const onUp = () => {
+      detachActiveInteractionListeners();
+    };
+
+    if (modalRef) {
+      modalRef.activeWinMoveHandler = onMove;
+      modalRef.activeWinUpHandler = onUp;
+    }
+    win.addEventListener('mousemove', onMove);
+    win.addEventListener('mouseup', onUp);
+  };
+  dockResizeHandle.addEventListener('mousedown', dockResizeStartHandler);
+
   iframeWrapper.appendChild(iframe);
   iframeWrapper.appendChild(resolvingOverlay);
   iframeWrapper.appendChild(securityGate);
@@ -3424,11 +3833,13 @@ function mountModal(arg0, arg1, arg2) {
   modalWin.appendChild(header);
   modalWin.appendChild(iframeWrapper);
   modalWin.appendChild(resizeHandle);
+  modalWin.appendChild(dockResizeHandle);
   backdrop.appendChild(modalWin);
   shadowRoot.appendChild(backdrop);
 
-  // Step 8: Backdrop dismissal
+  // Step 8: Backdrop dismissal (disabled when preview is pinned open)
   const backdropHandler = (e) => {
+    if (currentModal && currentModal.isPinned) return;
     if (e.target === backdrop) {
       e.preventDefault();
       e.stopPropagation();
@@ -3474,6 +3885,9 @@ function mountModal(arg0, arg1, arg2) {
     header,
     theme: currentTheme,
     sizePreset,
+    dockMode,
+    dockWidth,
+    isPinned,
     dragX: 0,
     dragY: 0,
     customWidth: null,
@@ -3488,6 +3902,14 @@ function mountModal(arg0, arg1, arg2) {
     sizeBtn,
     sizeSvg,
     sizeCycleHandler,
+    dockBtn,
+    dockSvg,
+    dockClickHandler,
+    pinBtn,
+    pinSvg,
+    pinClickHandler,
+    setDockMode: (m) => applyDockMode(m, true),
+    setPinned: applyPinState,
     ytModeBtn,
     ytModeHandler,
     isEmbedActive,
@@ -3531,6 +3953,8 @@ function mountModal(arg0, arg1, arg2) {
     resizeHandle,
     resizeSvg,
     resizeStartHandler,
+    dockResizeHandle,
+    dockResizeStartHandler,
     headerDragHandler,
     activeWinMoveHandler: null,
     activeWinUpHandler: null,
@@ -3546,6 +3970,10 @@ function mountModal(arg0, arg1, arg2) {
     iframeErrorHandler,
     faviconErrorHandler
   };
+
+  // Sync initial dock & pin layout classes/pointer-events
+  applyDockMode(dockMode, false);
+  applyPinState(isPinned);
 
   if (shouldPreResolveShortener) {
     const activeModalInstance = currentModal;
@@ -3651,17 +4079,126 @@ function mountModal(arg0, arg1, arg2) {
 }
 
 /**
+ * Builds standard mountModal option payload from activeSettings and anchor metadata.
+ * @param {Window} targetWin
+ * @param {object} urlDetails
+ * @param {object|null} linkRect
+ * @param {boolean} [allowGrow]
+ * @returns {object}
+ */
+function buildTriggerMountOptions(targetWin, urlDetails, linkRect, allowGrow = true) {
+  return {
+    win: targetWin,
+    sizePreset: activeSettings.sizePreset || activeSettings.modalSize,
+    theme: activeSettings.theme,
+    linkRect: linkRect || null,
+    growAnimation: allowGrow && activeSettings.growAnimation !== false,
+    youtubeEmbedFallback: Boolean(activeSettings.youtubeEmbedFallback),
+    securityShieldEnabled: activeSettings.securityShieldEnabled !== false,
+    adBlockInPeek: activeSettings.adBlockInPeek !== false,
+    anchorText: (urlDetails && urlDetails.anchorText) || '',
+    strippedTrackingCount: (urlDetails && urlDetails.strippedTrackingCount) || 0
+  };
+}
+
+/**
+ * Cancels any active long-press timer, ring indicator, and transient listeners.
+ */
+function cancelLongPress() {
+  if (!activeLongPress) return;
+  const state = activeLongPress;
+  activeLongPress = null;
+  if (state.timer) {
+    clearTimeout(state.timer);
+  }
+  if (state.ringEl && state.ringEl.parentNode) {
+    try { state.ringEl.parentNode.removeChild(state.ringEl); } catch {}
+  }
+  if (state.win) {
+    try { state.win.removeEventListener('mousemove', state.onMove); } catch {}
+    try { state.win.removeEventListener('mouseup', state.onUp); } catch {}
+    try { state.win.removeEventListener('scroll', state.onCancel, { capture: true }); } catch {}
+    try { state.win.removeEventListener('keydown', state.onCancel, { capture: true }); } catch {}
+    try { state.win.removeEventListener('blur', state.onCancel); } catch {}
+  }
+}
+
+/**
+ * Cancels any in-flight link drag trigger state and its transient dragend listener.
+ */
+function cancelLinkDrag() {
+  if (!activeLinkDrag) return;
+  const state = activeLinkDrag;
+  activeLinkDrag = null;
+  if (state.win && state.onDragEnd) {
+    try { state.win.removeEventListener('dragend', state.onDragEnd, { capture: true }); } catch {}
+  }
+}
+
+/**
+ * Cancels any active hover+modifier countdown and its transient listeners.
+ */
+function cancelHoverTrigger() {
+  if (!activeHover) return;
+  const state = activeHover;
+  activeHover = null;
+  if (state.timer) {
+    clearTimeout(state.timer);
+  }
+  if (state.win) {
+    try { state.win.removeEventListener('mouseout', state.onOut, { capture: true }); } catch {}
+    try { state.win.removeEventListener('keyup', state.onKeyUp, { capture: true }); } catch {}
+    try { state.win.removeEventListener('scroll', state.onCancel, { capture: true }); } catch {}
+    try { state.win.removeEventListener('mousedown', state.onCancel, { capture: true }); } catch {}
+  }
+}
+
+/**
+ * Cancels all active multi-trigger timers, indicators, and transient listeners.
+ * Preserves short-lived suppressNextClick so host navigation stays blocked after long-press.
+ */
+function cancelAllPendingTriggers() {
+  cancelLongPress();
+  cancelLinkDrag();
+  cancelHoverTrigger();
+}
+
+/**
  * Capture phase link click listener on window.
  * @param {MouseEvent} e 
  * @param {Window} [win] 
  */
 function handleCaptureClick(e, win) {
-  // 1. Guard against disabled extension or paused site
-  if (!activeSettings.enabled) return;
-
   const targetWin = win || (typeof window !== 'undefined' ? window : null);
   const targetDoc = (targetWin && targetWin.document) || (typeof document !== 'undefined' ? document : null);
   const baseURI = targetDoc ? targetDoc.baseURI : undefined;
+
+  // 0. Consume one-shot post-long-press click suppression to prevent host navigation
+  if (suppressNextClick) {
+    const sup = suppressNextClick;
+    if (Date.now() > sup.expiresAt) {
+      suppressNextClick = null;
+    } else if (sup.anchor) {
+      let matchesAnchor = e.target === sup.anchor;
+      if (!matchesAnchor && typeof sup.anchor.contains === 'function') {
+        try { matchesAnchor = sup.anchor.contains(e.target); } catch {}
+      }
+      if (!matchesAnchor && e.target) {
+        const extracted = extractAnchorUrl(e.target, baseURI);
+        matchesAnchor = Boolean(extracted && extracted.anchor === sup.anchor);
+      }
+      if (matchesAnchor) {
+        suppressNextClick = null;
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        return;
+      }
+    }
+  }
+
+  // 1. Guard against disabled extension or paused site
+  if (!activeSettings.enabled) return;
 
   const hostCheck = targetWin?.location?.hostname || baseURI || '';
   if (isSiteDisabled(hostCheck, activeSettings.disabledSites)) return;
@@ -3683,55 +4220,282 @@ function handleCaptureClick(e, win) {
   e.stopPropagation();
   e.stopImmediatePropagation();
 
-  // Extract bounding coordinates of the clicked anchor
-  let linkRect = null;
-  const anchor = urlDetails.anchor;
-  if (anchor) {
-    if (typeof anchor.getClientRects === 'function' && typeof e.clientX === 'number') {
-      try {
-        const rects = anchor.getClientRects();
-        for (let i = 0; i < rects.length; i++) {
-          const r = rects[i];
-          if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) {
-            linkRect = { left: r.left, top: r.top, width: r.width, height: r.height };
-            break;
-          }
-        }
-      } catch {}
-    }
-    if (!linkRect && typeof anchor.getBoundingClientRect === 'function') {
-      try {
-        const r = anchor.getBoundingClientRect();
-        if (r && (r.width > 0 || r.height > 0 || r.top > 0 || r.left > 0)) {
-          linkRect = { left: r.left, top: r.top, width: r.width, height: r.height };
-        }
-      } catch {}
-    }
-  }
-
-  // Fallback to click coordinates if available
-  if (!linkRect && typeof e.clientX === 'number' && typeof e.clientY === 'number' && (e.clientX > 0 || e.clientY > 0)) {
-    linkRect = {
-      left: Math.max(0, e.clientX - 40),
-      top: Math.max(0, e.clientY - 12),
-      width: 80,
-      height: 24
-    };
-  }
+  const linkRect = computeLinkRect(urlDetails.anchor, e);
 
   // 6. Mount isolated Shadow DOM preview modal
-  mountModal(urlDetails.fullUrl, {
+  mountModal(urlDetails.fullUrl, buildTriggerMountOptions(targetWin, urlDetails, linkRect, true));
+}
+
+/**
+ * Capture phase mousedown listener for Long-Press link preview activation.
+ * Uses transient cancellation listeners only while pressing an eligible link.
+ * @param {MouseEvent} e
+ * @param {Window} [win]
+ */
+function handleLongPressMouseDown(e, win) {
+  if (!activeSettings.enabled || activeSettings.triggerLongPress === false) return;
+  const targetWin = win || (typeof window !== 'undefined' ? window : null);
+  if (!targetWin) return;
+  const targetDoc = (targetWin && targetWin.document) || (typeof document !== 'undefined' ? document : null);
+  const baseURI = targetDoc ? targetDoc.baseURI : undefined;
+  const hostCheck = targetWin?.location?.hostname || baseURI || '';
+  if (isSiteDisabled(hostCheck, activeSettings.disabledSites)) return;
+
+  if (e.button !== 0) return;
+  if (e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return;
+  if (isTargetInsidePeekHost(e.target, e)) return;
+  if (isEditableElement(e.target)) return;
+
+  const urlDetails = extractAnchorUrl(e.target, baseURI);
+  if (!urlDetails) return;
+  if (!isNavigableHttp(urlDetails, targetWin.location || null)) return;
+
+  cancelLongPress();
+
+  const startX = typeof e.clientX === 'number' ? e.clientX : 0;
+  const startY = typeof e.clientY === 'number' ? e.clientY : 0;
+  const delayMs = normalizeLongPressDelay(activeSettings.longPressDelayMs);
+  const anchor = urlDetails.anchor;
+  const linkRect = computeLinkRect(anchor, e);
+
+  let ringEl = null;
+  const mountParent = targetDoc ? (targetDoc.documentElement || targetDoc.body) : null;
+  if (mountParent && targetDoc && typeof targetDoc.createElement === 'function') {
+    ringEl = targetDoc.createElement('div');
+    ringEl.id = 'peek-wave-press-ring';
+    ringEl.setAttribute('aria-hidden', 'true');
+    ringEl.style.cssText = [
+      'position: fixed;',
+      `left: ${Math.round(startX - 11)}px;`,
+      `top: ${Math.round(startY - 11)}px;`,
+      'width: 22px;',
+      'height: 22px;',
+      'border-radius: 50%;',
+      'border: 2px solid rgba(255, 255, 255, 0.85);',
+      'background: rgba(0, 0, 0, 0.35);',
+      'box-sizing: border-box;',
+      'pointer-events: none;',
+      'z-index: 2147483646;'
+    ].join(' ');
+    try { mountParent.appendChild(ringEl); } catch {}
+  }
+
+  const onMove = (moveEvt) => {
+    const mx = (moveEvt && typeof moveEvt.clientX === 'number') ? moveEvt.clientX : startX;
+    const my = (moveEvt && typeof moveEvt.clientY === 'number') ? moveEvt.clientY : startY;
+    if (Math.hypot(mx - startX, my - startY) > 8) {
+      cancelLongPress();
+    }
+  };
+  const onUp = () => {
+    cancelLongPress();
+  };
+  const onCancel = () => {
+    cancelLongPress();
+  };
+
+  const timer = setTimeout(() => {
+    suppressNextClick = { anchor, expiresAt: Date.now() + 500 };
+    cancelLongPress();
+    mountModal(urlDetails.fullUrl, buildTriggerMountOptions(targetWin, urlDetails, linkRect, true));
+  }, delayMs);
+
+  activeLongPress = {
     win: targetWin,
-    sizePreset: activeSettings.sizePreset || activeSettings.modalSize,
-    theme: activeSettings.theme,
-    linkRect: linkRect,
-    growAnimation: activeSettings.growAnimation !== false,
-    youtubeEmbedFallback: Boolean(activeSettings.youtubeEmbedFallback),
-    securityShieldEnabled: activeSettings.securityShieldEnabled !== false,
-    adBlockInPeek: activeSettings.adBlockInPeek !== false,
-    anchorText: urlDetails.anchorText || '',
-    strippedTrackingCount: urlDetails.strippedTrackingCount || 0
-  });
+    doc: targetDoc,
+    anchor,
+    urlDetails,
+    startX,
+    startY,
+    timer,
+    ringEl,
+    onMove,
+    onUp,
+    onCancel
+  };
+
+  targetWin.addEventListener('mousemove', onMove);
+  targetWin.addEventListener('mouseup', onUp);
+  targetWin.addEventListener('scroll', onCancel, { capture: true });
+  targetWin.addEventListener('keydown', onCancel, { capture: true });
+  targetWin.addEventListener('blur', onCancel);
+}
+
+/**
+ * Capture phase dragstart listener for Drag-Link-to-Peek activation.
+ * Attaches a transient dragend listener only for the active link drag.
+ * @param {DragEvent} e
+ * @param {Window} [win]
+ */
+function handleDragStart(e, win) {
+  if (!activeSettings.enabled || activeSettings.triggerDragLink === false) return;
+  const targetWin = win || (typeof window !== 'undefined' ? window : null);
+  if (!targetWin) return;
+  const targetDoc = (targetWin && targetWin.document) || (typeof document !== 'undefined' ? document : null);
+  const baseURI = targetDoc ? targetDoc.baseURI : undefined;
+  const hostCheck = targetWin?.location?.hostname || baseURI || '';
+  if (isSiteDisabled(hostCheck, activeSettings.disabledSites)) return;
+  if (isTargetInsidePeekHost(e.target, e)) return;
+  if (isEditableElement(e.target)) return;
+
+  const urlDetails = extractAnchorUrl(e.target, baseURI);
+  if (!urlDetails) return;
+  if (!isNavigableHttp(urlDetails, targetWin.location || null)) return;
+
+  cancelLongPress();
+  cancelLinkDrag();
+
+  const startX = typeof e.clientX === 'number' ? e.clientX : 0;
+  const startY = typeof e.clientY === 'number' ? e.clientY : 0;
+  const linkRect = computeLinkRect(urlDetails.anchor, e);
+
+  const onDragEnd = (endEvt) => {
+    const currentDrag = activeLinkDrag;
+    cancelLinkDrag();
+    if (!currentDrag) return;
+    if (!activeSettings.enabled || activeSettings.triggerDragLink === false) return;
+    if (endEvt && endEvt.dataTransfer && endEvt.dataTransfer.dropEffect && endEvt.dataTransfer.dropEffect !== 'none') {
+      return;
+    }
+    const endX = (endEvt && typeof endEvt.clientX === 'number') ? endEvt.clientX : 0;
+    const endY = (endEvt && typeof endEvt.clientY === 'number') ? endEvt.clientY : 0;
+    if (Math.hypot(endX - currentDrag.startX, endY - currentDrag.startY) < 40) {
+      return;
+    }
+    const docEl = currentDrag.doc ? currentDrag.doc.documentElement : null;
+    const vw = targetWin.innerWidth || (docEl && docEl.clientWidth) || 1024;
+    const vh = targetWin.innerHeight || (docEl && docEl.clientHeight) || 768;
+    if (endX < 0 || endY < 0 || endX > vw || endY > vh) {
+      return;
+    }
+    if (currentDrag.doc && typeof currentDrag.doc.elementFromPoint === 'function') {
+      try {
+        const dropEl = currentDrag.doc.elementFromPoint(endX, endY);
+        if (dropEl && isEditableElement(dropEl)) return;
+      } catch {}
+    }
+    mountModal(currentDrag.urlDetails.fullUrl, buildTriggerMountOptions(targetWin, currentDrag.urlDetails, currentDrag.linkRect, true));
+  };
+
+  activeLinkDrag = {
+    win: targetWin,
+    doc: targetDoc,
+    anchor: urlDetails.anchor,
+    urlDetails,
+    startX,
+    startY,
+    linkRect,
+    onDragEnd
+  };
+
+  targetWin.addEventListener('dragend', onDragEnd, { capture: true });
+}
+
+/**
+ * Capture phase mouseover listener for opt-in Hover + Modifier link preview.
+ * Attaches transient cancellation listeners only while dwelling with active modifier.
+ * @param {MouseEvent} e
+ * @param {Window} [win]
+ */
+function handleHoverMouseOver(e, win) {
+  if (!activeSettings.enabled || !activeSettings.triggerHoverModifier) return;
+  const targetWin = win || (typeof window !== 'undefined' ? window : null);
+  if (!targetWin) return;
+  const targetDoc = (targetWin && targetWin.document) || (typeof document !== 'undefined' ? document : null);
+  const baseURI = targetDoc ? targetDoc.baseURI : undefined;
+  const hostCheck = targetWin?.location?.hostname || baseURI || '';
+  if (isSiteDisabled(hostCheck, activeSettings.disabledSites)) return;
+  if (isTargetInsidePeekHost(e.target, e)) return;
+  if (!isModifierActive(e, activeSettings.modifierKey)) return;
+
+  const urlDetails = extractAnchorUrl(e.target, baseURI);
+  if (!urlDetails) return;
+  if (!isNavigableHttp(urlDetails, targetWin.location || null)) return;
+
+  const anchor = urlDetails.anchor;
+  if (activeHover && activeHover.anchor === anchor) return;
+
+  cancelHoverTrigger();
+  const linkRect = computeLinkRect(anchor, e);
+
+  const onOut = (outEvt) => {
+    const nextTarget = outEvt ? outEvt.relatedTarget : null;
+    if (nextTarget && anchor && typeof anchor.contains === 'function' && anchor.contains(nextTarget)) {
+      return;
+    }
+    cancelHoverTrigger();
+  };
+  const onKeyUp = (keyEvt) => {
+    if (!isModifierActive(keyEvt, activeSettings.modifierKey)) {
+      cancelHoverTrigger();
+    }
+  };
+  const onCancel = () => {
+    cancelHoverTrigger();
+  };
+
+  const timer = setTimeout(() => {
+    cancelHoverTrigger();
+    mountModal(urlDetails.fullUrl, buildTriggerMountOptions(targetWin, urlDetails, linkRect, true));
+  }, 350);
+
+  activeHover = {
+    win: targetWin,
+    anchor,
+    urlDetails,
+    timer,
+    linkRect,
+    onOut,
+    onKeyUp,
+    onCancel
+  };
+
+  targetWin.addEventListener('mouseout', onOut, { capture: true });
+  targetWin.addEventListener('keyup', onKeyUp, { capture: true });
+  targetWin.addEventListener('scroll', onCancel, { capture: true });
+  targetWin.addEventListener('mousedown', onCancel, { capture: true });
+}
+
+/**
+ * Handles runtime messages sent from background service worker or popup to the content script.
+ * @param {object} message
+ * @param {Window} [win]
+ * @returns {{ handled: boolean, mounted?: boolean, reason?: string }}
+ */
+function handleRuntimeMessage(message, win) {
+  if (!message || typeof message !== 'object') {
+    return { handled: false };
+  }
+  const action = message.action || message.type;
+
+  if (action === 'SETTINGS_CHANGED' && message.settings) {
+    applySettingsUpdate(message.settings);
+    return { handled: true };
+  }
+
+  if (action === 'PEEK_FROM_CONTEXT_MENU') {
+    const targetWin = win || (typeof window !== 'undefined' ? window : null);
+    if (!targetWin || !activeSettings.enabled) {
+      return { handled: true, mounted: false, reason: 'disabled' };
+    }
+    const targetDoc = (targetWin && targetWin.document) || (typeof document !== 'undefined' ? document : null);
+    const baseURI = targetDoc ? targetDoc.baseURI : undefined;
+    const hostCheck = targetWin?.location?.hostname || baseURI || '';
+    if (isSiteDisabled(hostCheck, activeSettings.disabledSites)) {
+      return { handled: true, mounted: false, reason: 'site_disabled' };
+    }
+    const urlDetails = parseUrlDetails(message.url, baseURI);
+    if (!urlDetails || !isNavigableHttp(urlDetails, targetWin.location || null)) {
+      return { handled: true, mounted: false, reason: 'invalid_url' };
+    }
+    const mounted = mountModal(
+      urlDetails.fullUrl,
+      buildTriggerMountOptions(targetWin, urlDetails, null, false)
+    );
+    return { handled: true, mounted: Boolean(mounted) };
+  }
+
+  return { handled: false };
 }
 
 /**
@@ -3743,6 +4507,9 @@ function applySettingsUpdate(s) {
 
   if (s.enabled !== undefined) {
     activeSettings.enabled = Boolean(s.enabled);
+    if (!activeSettings.enabled) {
+      cancelAllPendingTriggers();
+    }
   }
   if (s.growAnimation !== undefined) {
     activeSettings.growAnimation = Boolean(s.growAnimation);
@@ -3797,6 +4564,27 @@ function applySettingsUpdate(s) {
   if (s.trustedSites !== undefined) {
     activeSettings.trustedSites = normalizeTrustedSites(s.trustedSites);
   }
+  if (s.triggerLongPress !== undefined) {
+    activeSettings.triggerLongPress = Boolean(s.triggerLongPress);
+    if (!activeSettings.triggerLongPress) cancelLongPress();
+  }
+  if (s.longPressDelayMs !== undefined) {
+    activeSettings.longPressDelayMs = normalizeLongPressDelay(s.longPressDelayMs);
+  }
+  if (s.triggerDragLink !== undefined) {
+    activeSettings.triggerDragLink = Boolean(s.triggerDragLink);
+    if (!activeSettings.triggerDragLink) cancelLinkDrag();
+  }
+  if (s.triggerHoverModifier !== undefined) {
+    activeSettings.triggerHoverModifier = Boolean(s.triggerHoverModifier);
+    if (!activeSettings.triggerHoverModifier) cancelHoverTrigger();
+  }
+  if (s.contextMenuEnabled !== undefined) {
+    activeSettings.contextMenuEnabled = Boolean(s.contextMenuEnabled);
+  }
+  if (s.defaultDockMode !== undefined) {
+    activeSettings.defaultDockMode = normalizeDockMode(s.defaultDockMode);
+  }
 }
 
 /**
@@ -3814,7 +4602,8 @@ function initContentScript(win, chromeObj) {
       getModal: () => currentModal,
       teardown: () => teardownModal(null),
       getSettings: () => ({ ...activeSettings }),
-      setSettings: applySettingsUpdate
+      setSettings: applySettingsUpdate,
+      handleMessage: (msg) => handleRuntimeMessage(msg, null)
     };
   }
 
@@ -3824,7 +4613,8 @@ function initContentScript(win, chromeObj) {
       getModal: () => currentModal,
       teardown: () => teardownModal(targetWin),
       getSettings: () => ({ ...activeSettings }),
-      setSettings: applySettingsUpdate
+      setSettings: applySettingsUpdate,
+      handleMessage: (msg) => handleRuntimeMessage(msg, targetWin)
     };
   }
   targetWin.__PEEK_WAVE_INITIALIZED__ = true;
@@ -3837,7 +4627,9 @@ function initContentScript(win, chromeObj) {
   const storageKeys = [
     'enabled', 'modifierKey', 'sizePreset', 'modalSize', 'growAnimation',
     'theme', 'disabledSites', 'youtubeEmbedFallback',
-    'securityShieldEnabled', 'adBlockInPeek', 'trustedSites'
+    'securityShieldEnabled', 'adBlockInPeek', 'trustedSites',
+    'triggerLongPress', 'longPressDelayMs', 'triggerDragLink',
+    'triggerHoverModifier', 'contextMenuEnabled', 'defaultDockMode'
   ];
   const storageArea = targetChrome?.storage?.sync || targetChrome?.storage?.local;
   const hasStoredKeys = (obj) => Boolean(obj && typeof obj === 'object' && Object.keys(obj).length > 0);
@@ -3871,18 +4663,22 @@ function initContentScript(win, chromeObj) {
     });
   }
 
-  // Subscribe to runtime messages for immediate settings sync in active tabs
+  // Subscribe to runtime messages for immediate settings sync and context menu triggers
   if (targetChrome?.runtime?.onMessage && !targetChrome?.createdTabs) {
     targetChrome.runtime.onMessage.addListener((message) => {
-      if (message && (message.action === 'SETTINGS_CHANGED' || message.type === 'SETTINGS_CHANGED') && message.settings) {
-        applySettingsUpdate(message.settings);
-      }
+      handleRuntimeMessage(message, targetWin);
     });
   }
 
-  // Window capture click listener
+  // Window capture activation listeners (long-press, drag-link, hover+modifier, modifier+click)
   const clickHandler = (e) => handleCaptureClick(e, targetWin);
+  const longPressDownHandler = (e) => handleLongPressMouseDown(e, targetWin);
+  const dragStartHandler = (e) => handleDragStart(e, targetWin);
+  const hoverOverHandler = (e) => handleHoverMouseOver(e, targetWin);
   targetWin.addEventListener('click', clickHandler, { capture: true });
+  targetWin.addEventListener('mousedown', longPressDownHandler, { capture: true });
+  targetWin.addEventListener('dragstart', dragStartHandler, { capture: true });
+  targetWin.addEventListener('mouseover', hoverOverHandler, { capture: true });
 
   // Public testing & inspection hooks
   targetWin.__PEEK_WAVE_MOUNT__ = (url, size, opts = {}) => mountModal(url, { win: targetWin, sizePreset: size, theme: activeSettings.theme, ...opts });
@@ -3894,7 +4690,8 @@ function initContentScript(win, chromeObj) {
     getModal: () => currentModal,
     teardown: () => teardownModal(targetWin),
     getSettings: () => ({ ...activeSettings }),
-    setSettings: applySettingsUpdate
+    setSettings: applySettingsUpdate,
+    handleMessage: (msg) => handleRuntimeMessage(msg, targetWin)
   };
 }
 
@@ -3913,6 +4710,8 @@ if (typeof module !== 'undefined' && module.exports) {
     createSvgElement,
     normalizeModifierKey,
     normalizeModalSize,
+    normalizeDockMode,
+    normalizeLongPressDelay,
     normalizeTheme,
     normalizeHostname,
     normalizeDisabledSites,
@@ -3935,6 +4734,8 @@ if (typeof module !== 'undefined' && module.exports) {
     resolveYouTubeEmbedUrl,
     pauseCompetingHostVideos,
     handleCaptureClick,
+    handleRuntimeMessage,
+    cancelAllPendingTriggers,
     initContentScript,
     getModal: () => currentModal,
     getSettings: () => ({ ...activeSettings }),

@@ -202,6 +202,7 @@
   border-radius: 12px !important;
   overflow: hidden !important;
   position: relative !important;
+  pointer-events: auto !important;
   box-shadow: var(--peek-shadow-glass, 0 24px 56px rgba(0, 0, 0, 0.65), inset 0 1px 1px 0 rgba(255, 255, 255, 0.25)) !important;
   animation: peek-scale-in 160ms cubic-bezier(0.16, 1, 0.3, 1) forwards !important;
   transform: translateZ(0);
@@ -236,6 +237,76 @@
 
 .peek-wave-modal.peek-interacting .peek-wave-iframe {
   pointer-events: none !important;
+}
+
+/* Side-Peek Dock & Pinned Host Unlock States */
+:host(.peek-pinned) {
+  pointer-events: none !important;
+}
+
+.peek-wave-backdrop.peek-pinned {
+  pointer-events: none !important;
+  background-color: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+.peek-wave-backdrop.peek-dock-right {
+  justify-content: flex-end !important;
+  align-items: stretch !important;
+  padding: 12px !important;
+}
+
+.peek-wave-backdrop.peek-dock-left {
+  justify-content: flex-start !important;
+  align-items: stretch !important;
+  padding: 12px !important;
+}
+
+.peek-wave-modal.peek-dock-right,
+.peek-wave-modal.peek-dock-left {
+  width: var(--peek-dock-w, min(520px, 46vw)) !important;
+  height: 100% !important;
+  max-width: 78vw !important;
+  min-width: 340px !important;
+  animation: none !important;
+  transform: translateZ(0) !important;
+}
+
+.peek-wave-modal.peek-dock-right .peek-wave-header,
+.peek-wave-modal.peek-dock-left .peek-wave-header {
+  cursor: default !important;
+}
+
+.peek-wave-modal.peek-dock-right .peek-wave-resize-handle,
+.peek-wave-modal.peek-dock-left .peek-wave-resize-handle {
+  display: none !important;
+}
+
+.peek-wave-dock-resize {
+  display: none !important;
+  position: absolute !important;
+  top: 0 !important;
+  bottom: 0 !important;
+  width: 8px !important;
+  z-index: 12 !important;
+  cursor: ew-resize !important;
+  background: transparent !important;
+  transition: background-color 0.15s ease !important;
+}
+
+.peek-wave-modal.peek-dock-right .peek-wave-dock-resize {
+  display: block !important;
+  left: 0 !important;
+}
+
+.peek-wave-modal.peek-dock-left .peek-wave-dock-resize {
+  display: block !important;
+  right: 0 !important;
+}
+
+.peek-wave-dock-resize:hover {
+  background: var(--peek-btn-hover, rgba(255, 255, 255, 0.11)) !important;
 }
 
 /* --------------------------------------------------------------------------
@@ -436,6 +507,13 @@
 .peek-wave-btn-close:hover {
   background: var(--peek-btn-close-hover, rgba(255, 255, 255, 0.18)) !important;
   color: var(--peek-btn-close-color, #ffffff) !important;
+}
+
+.peek-wave-btn-dock.is-active,
+.peek-wave-btn-pin.is-active {
+  background: var(--peek-domain-active, rgba(255, 255, 255, 0.16)) !important;
+  color: var(--peek-text-primary, #ffffff) !important;
+  border: 1px solid var(--peek-domain-border, rgba(255, 255, 255, 0.35)) !important;
 }
 
 /* YouTube Embed Mode Switch Pill */

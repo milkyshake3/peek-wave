@@ -23,7 +23,13 @@ const DEFAULT_SETTINGS = {
   youtubeEmbedFallback: false,
   securityShieldEnabled: true,
   adBlockInPeek: true,
-  trustedSites: []
+  trustedSites: [],
+  triggerLongPress: true,
+  longPressDelayMs: 450,
+  triggerDragLink: true,
+  triggerHoverModifier: false,
+  contextMenuEnabled: true,
+  defaultDockMode: 'center'
 };
 
 /**
@@ -95,6 +101,32 @@ function normalizeDisabledSites(sites) {
  */
 function normalizeTrustedSites(sites) {
   return normalizeDisabledSites(sites);
+}
+
+const VALID_DOCK_MODES = Object.freeze(['center', 'right', 'left']);
+
+/**
+ * Normalizes dock layout mode to 'center' | 'right' | 'left'.
+ * @param {string} mode
+ * @returns {'center'|'right'|'left'}
+ */
+function normalizeDockMode(mode) {
+  if (typeof mode !== 'string') return 'center';
+  const clean = mode.trim().toLowerCase();
+  if (VALID_DOCK_MODES.includes(clean)) return clean;
+  return 'center';
+}
+
+/**
+ * Normalizes long-press trigger delay in ms, clamped between 250 and 1000ms.
+ * @param {number|string} ms
+ * @returns {number}
+ */
+function normalizeLongPressDelay(ms) {
+  if (ms === null || ms === undefined || ms === '') return DEFAULT_SETTINGS.longPressDelayMs;
+  const num = Number(ms);
+  if (!Number.isFinite(num)) return DEFAULT_SETTINGS.longPressDelayMs;
+  return Math.round(Math.max(250, Math.min(1000, num)));
 }
 
 /**
@@ -948,6 +980,118 @@ async function clearAllPeekSessionRules() {
 clearFramingCaches().catch(() => {});
 
 /* ==========================================================================
+   Context Menu Integration (Right-Click "Peek link with Peek Wave")
+   ========================================================================== */
+
+const CONTEXT_MENU_ID = 'peek-wave-preview-link';
+
+/**
+ * Clears existing extension context menu items defensively across callback/Promise runtimes.
+ * @returns {Promise<void>}
+ */
+function clearContextMenus() {
+  return new Promise((resolve) => {
+    if (typeof chrome === 'undefined' || !chrome.contextMenus?.removeAll) {
+      return resolve();
+    }
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      void chrome.runtime?.lastError;
+      resolve();
+    };
+    try {
+      const res = chrome.contextMenus.removeAll(finish);
+      if (res && typeof res.then === 'function') {
+        res.then(finish).catch(finish);
+      }
+    } catch {
+      finish();
+    }
+  });
+}
+
+/**
+ * Synchronizes the "Peek link with Peek Wave" link context menu item with user preferences.
+ * @returns {Promise<{ registered: boolean }>}
+ */
+async function syncContextMenu() {
+  if (typeof chrome === 'undefined' || !chrome.contextMenus) {
+    return { registered: false };
+  }
+
+  const settings = await readStorage(['enabled', 'contextMenuEnabled']);
+  const isEnabled = settings.enabled !== false;
+  const isMenuEnabled = settings.contextMenuEnabled !== false;
+
+  await clearContextMenus();
+
+  if (!isEnabled || !isMenuEnabled || typeof chrome.contextMenus.create !== 'function') {
+    return { registered: false };
+  }
+
+  try {
+    chrome.contextMenus.create(
+      {
+        id: CONTEXT_MENU_ID,
+        title: 'Peek link with Peek Wave',
+        contexts: ['link']
+      },
+      () => {
+        void chrome.runtime?.lastError;
+      }
+    );
+    return { registered: true };
+  } catch {
+    return { registered: false };
+  }
+}
+
+/**
+ * Handles clicks on the Peek Wave link context menu item and dispatches PEEK_FROM_CONTEXT_MENU
+ * to the active tab after strict http/https URL validation.
+ * @param {object} info
+ * @param {object} tab
+ * @returns {{ dispatched: boolean, tabId?: number, url?: string, error?: string }}
+ */
+function handleContextMenuClick(info, tab) {
+  if (!info || info.menuItemId !== CONTEXT_MENU_ID || typeof info.linkUrl !== 'string') {
+    return { dispatched: false };
+  }
+  if (!tab || typeof tab.id !== 'number' || tab.id < 0) {
+    return { dispatched: false };
+  }
+
+  let sanitizedUrl;
+  try {
+    sanitizedUrl = validateAndSanitizeUrl(info.linkUrl, { tab });
+  } catch (err) {
+    return { dispatched: false, error: err.message || String(err) };
+  }
+
+  if (typeof chrome !== 'undefined' && chrome.tabs && typeof chrome.tabs.sendMessage === 'function') {
+    try {
+      const res = chrome.tabs.sendMessage(
+        tab.id,
+        { action: 'PEEK_FROM_CONTEXT_MENU', url: sanitizedUrl },
+        () => {
+          void chrome.runtime?.lastError;
+        }
+      );
+      if (res && typeof res.catch === 'function') {
+        res.catch(() => {});
+      }
+      return { dispatched: true, tabId: tab.id, url: sanitizedUrl };
+    } catch (err) {
+      return { dispatched: false, error: err.message || String(err) };
+    }
+  }
+
+  return { dispatched: false };
+}
+
+/* ==========================================================================
    Top-Level Synchronous Event Listeners
    ========================================================================== */
 
@@ -960,6 +1104,7 @@ if (typeof chrome !== 'undefined' && chrome.runtime?.onInstalled) {
     await initializeStorageDefaults();
     await clearFramingCaches();
     await clearAllPeekSessionRules();
+    await syncContextMenu();
   });
 }
 
@@ -970,6 +1115,13 @@ if (typeof chrome !== 'undefined' && chrome.runtime?.onStartup) {
   chrome.runtime.onStartup.addListener(async () => {
     await clearFramingCaches();
     await clearAllPeekSessionRules();
+    await syncContextMenu();
+  });
+}
+
+if (typeof chrome !== 'undefined' && chrome.contextMenus?.onClicked?.addListener) {
+  chrome.contextMenus.onClicked.addListener((info, tab) => {
+    handleContextMenuClick(info, tab);
   });
 }
 
@@ -1014,7 +1166,9 @@ if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
       readStorage([
         'enabled', 'modifierKey', 'modalSize', 'sizePreset', 'growAnimation',
         'theme', 'disabledSites', 'youtubeEmbedFallback',
-        'securityShieldEnabled', 'adBlockInPeek', 'trustedSites'
+        'securityShieldEnabled', 'adBlockInPeek', 'trustedSites',
+        'triggerLongPress', 'longPressDelayMs', 'triggerDragLink',
+        'triggerHoverModifier', 'contextMenuEnabled', 'defaultDockMode'
       ])
         .then((settings) => {
           const resolvedSettings = {
@@ -1024,6 +1178,12 @@ if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
             securityShieldEnabled: DEFAULT_SETTINGS.securityShieldEnabled,
             adBlockInPeek: DEFAULT_SETTINGS.adBlockInPeek,
             trustedSites: [],
+            triggerLongPress: DEFAULT_SETTINGS.triggerLongPress,
+            longPressDelayMs: DEFAULT_SETTINGS.longPressDelayMs,
+            triggerDragLink: DEFAULT_SETTINGS.triggerDragLink,
+            triggerHoverModifier: DEFAULT_SETTINGS.triggerHoverModifier,
+            contextMenuEnabled: DEFAULT_SETTINGS.contextMenuEnabled,
+            defaultDockMode: DEFAULT_SETTINGS.defaultDockMode,
             ...settings
           };
           resolvedSettings.theme = normalizeTheme(resolvedSettings.theme || DEFAULT_SETTINGS.theme);
@@ -1032,6 +1192,12 @@ if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
           resolvedSettings.securityShieldEnabled = resolvedSettings.securityShieldEnabled !== false;
           resolvedSettings.adBlockInPeek = resolvedSettings.adBlockInPeek !== false;
           resolvedSettings.trustedSites = normalizeTrustedSites(resolvedSettings.trustedSites);
+          resolvedSettings.triggerLongPress = resolvedSettings.triggerLongPress !== false;
+          resolvedSettings.longPressDelayMs = normalizeLongPressDelay(resolvedSettings.longPressDelayMs);
+          resolvedSettings.triggerDragLink = resolvedSettings.triggerDragLink !== false;
+          resolvedSettings.triggerHoverModifier = Boolean(resolvedSettings.triggerHoverModifier);
+          resolvedSettings.contextMenuEnabled = resolvedSettings.contextMenuEnabled !== false;
+          resolvedSettings.defaultDockMode = normalizeDockMode(resolvedSettings.defaultDockMode || DEFAULT_SETTINGS.defaultDockMode);
           sendResponse({ success: true, settings: resolvedSettings });
         })
         .catch((err) => {
@@ -1196,12 +1362,17 @@ if (typeof chrome !== 'undefined' && chrome.storage?.onChanged) {
     if (changes.adBlockInPeek && changes.adBlockInPeek.newValue === false) {
       clearAllPeekSessionRules().catch(() => {});
     }
+    if (changes.enabled || changes.contextMenuEnabled) {
+      syncContextMenu().catch(() => {});
+    }
   });
 }
 
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     DEFAULT_SETTINGS,
+    CONTEXT_MENU_ID,
+    VALID_DOCK_MODES,
     OPAQUE_SHORTENER_DOMAINS,
     AD_NETWORK_DOMAINS,
     TRACKER_ANALYTICS_DOMAINS,
@@ -1211,6 +1382,8 @@ if (typeof module !== 'undefined' && module.exports) {
     normalizeHostname,
     normalizeDisabledSites,
     normalizeTrustedSites,
+    normalizeDockMode,
+    normalizeLongPressDelay,
     isShortenerHostname,
     isPrivateOrLocalHost,
     unwrapQueryRedirector,
@@ -1229,6 +1402,8 @@ if (typeof module !== 'undefined' && module.exports) {
     buildPeekSessionRules,
     applyPeekSessionRules,
     clearPeekSessionRules,
-    clearAllPeekSessionRules
+    clearAllPeekSessionRules,
+    syncContextMenu,
+    handleContextMenuClick
   };
 }

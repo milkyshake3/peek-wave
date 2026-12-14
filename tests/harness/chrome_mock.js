@@ -209,6 +209,7 @@ class ChromeMock {
     }
 
     this.createdTabs = [];
+    this.sentTabMessages = [];
     this.tabs = {
       create: (createProperties, callback) => {
         return new Promise((resolve) => {
@@ -223,8 +224,31 @@ class ChromeMock {
           resolve(tab);
         });
       },
+      sendMessage: (tabId, message, callback) => {
+        this.sentTabMessages.push({
+          tabId,
+          message: JSON.parse(JSON.stringify(message))
+        });
+        const response = { received: true };
+        if (typeof callback === 'function') callback(response);
+        return Promise.resolve(response);
+      },
       onRemoved: new SimpleEventEmitter(),
       onUpdated: new SimpleEventEmitter()
+    };
+
+    this.contextMenus = {
+      _items: [],
+      create: (props, callback) => {
+        this.contextMenus._items.push(JSON.parse(JSON.stringify(props)));
+        if (typeof callback === 'function') callback();
+      },
+      removeAll: (callback) => {
+        this.contextMenus._items = [];
+        if (typeof callback === 'function') callback();
+        return Promise.resolve();
+      },
+      onClicked: new SimpleEventEmitter()
     };
 
     const connectEmitter = new SimpleEventEmitter();

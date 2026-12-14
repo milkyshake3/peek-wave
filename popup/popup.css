@@ -794,6 +794,45 @@ html.theme-ready .popup-footer {
   opacity: 0.85;
 }
 
+/* Default Layout & Activation Triggers */
+.dock-control .segment-pill {
+  min-height: 32px;
+  padding: 5px 4px;
+}
+
+.trigger-card {
+  gap: 7px;
+}
+
+.trigger-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 7px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.trigger-row-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.trigger-row-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.trigger-row-desc {
+  font-size: 10px;
+  color: var(--text-muted);
+  line-height: 1.3;
+}
+
 /* --------------------------------------------------------------------------
    7. Footer & Actions
    -------------------------------------------------------------------------- */
@@ -909,7 +948,8 @@ body.extension-disabled .segmented-control {
 body.extension-disabled .group-card,
 body.extension-disabled .site-card,
 body.extension-disabled .fallback-card,
-body.extension-disabled .shield-card {
+body.extension-disabled .shield-card,
+body.extension-disabled .trigger-card {
   opacity: 0.48;
 }
 

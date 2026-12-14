@@ -48,7 +48,7 @@
       <!-- Navigation Tabs -->
       <div class="popup-tabs" role="tablist" aria-label="Settings Sections">
         <button type="button" id="tabBtnPeek" class="popup-tab is-active" role="tab" aria-selected="true" aria-controls="tabPanelPeek">Peek</button>
-        <button type="button" id="tabBtnShield" class="popup-tab" role="tab" aria-selected="false" aria-controls="tabPanelShield">Shield</button>
+        <button type="button" id="tabBtnShield" class="popup-tab" role="tab" aria-selected="false" aria-controls="tabPanelShield">Shield &amp; Triggers</button>
       </div>
 
       <div class="tab-panel" id="tabPanelPeek" role="tabpanel" aria-labelledby="tabBtnPeek">
@@ -165,6 +165,37 @@
         </select>
       </fieldset>
 
+      <!-- Section 4b: Default Layout Mode -->
+      <fieldset class="setting-card group-card" id="dockFieldset" role="radiogroup" aria-labelledby="dockLegend">
+        <div class="card-header-row">
+          <legend id="dockLegend" class="card-label">Default Layout</legend>
+          <span class="card-hint" id="dockModeHint">Centered Overlay</span>
+        </div>
+
+        <div class="segmented-control dock-control" id="dockSegmentedGroup">
+          <label class="segment-option" for="dock-center">
+            <input type="radio" id="dock-center" name="defaultDockMode" value="center" checked>
+            <span class="segment-pill">
+              <span class="pill-title">Center</span>
+            </span>
+          </label>
+
+          <label class="segment-option" for="dock-right">
+            <input type="radio" id="dock-right" name="defaultDockMode" value="right">
+            <span class="segment-pill">
+              <span class="pill-title">Side Right</span>
+            </span>
+          </label>
+
+          <label class="segment-option" for="dock-left">
+            <input type="radio" id="dock-left" name="defaultDockMode" value="left">
+            <span class="segment-pill">
+              <span class="pill-title">Side Left</span>
+            </span>
+          </label>
+        </div>
+      </fieldset>
+
       <!-- Section 5: YouTube Embed Fallback -->
       <section class="setting-card toggle-card fallback-card" id="youtubeEmbedCard">
         <div class="card-info">
@@ -242,6 +273,70 @@
           </div>
           <p class="card-desc" id="trustedSitesEmptyHint">No trusted domains yet</p>
           <div class="paused-sites-list" id="trustedSitesList"></div>
+        </section>
+
+        <!-- Shield Section 5: Activation Triggers -->
+        <section class="setting-card group-card trigger-card" id="triggersCard">
+          <div class="card-header-row">
+            <span class="card-label">Activation Triggers</span>
+            <span class="card-hint">No Modifier Required</span>
+          </div>
+
+          <div class="trigger-row">
+            <div class="trigger-row-info">
+              <label for="triggerLongPressToggle" class="trigger-row-title">Long-Press Link</label>
+              <span class="trigger-row-desc" id="triggerLongPressDesc">Hold 450ms to peek</span>
+            </div>
+            <div class="toggle-control">
+              <label class="switch" for="triggerLongPressToggle">
+                <input type="checkbox" id="triggerLongPressToggle" name="triggerLongPress" aria-describedby="triggerLongPressDesc" checked>
+                <span class="slider" aria-hidden="true"></span>
+                <span class="sr-only">Enable long-press link preview</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="trigger-row">
+            <div class="trigger-row-info">
+              <label for="triggerDragLinkToggle" class="trigger-row-title">Drag Link to Peek</label>
+              <span class="trigger-row-desc" id="triggerDragLinkDesc">Drag a link to preview</span>
+            </div>
+            <div class="toggle-control">
+              <label class="switch" for="triggerDragLinkToggle">
+                <input type="checkbox" id="triggerDragLinkToggle" name="triggerDragLink" aria-describedby="triggerDragLinkDesc" checked>
+                <span class="slider" aria-hidden="true"></span>
+                <span class="sr-only">Enable drag link to peek</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="trigger-row">
+            <div class="trigger-row-info">
+              <label for="triggerHoverModifierToggle" class="trigger-row-title">Hover + Modifier</label>
+              <span class="trigger-row-desc" id="triggerHoverModifierDesc">Hold modifier key &amp; hover</span>
+            </div>
+            <div class="toggle-control">
+              <label class="switch" for="triggerHoverModifierToggle">
+                <input type="checkbox" id="triggerHoverModifierToggle" name="triggerHoverModifier" aria-describedby="triggerHoverModifierDesc">
+                <span class="slider" aria-hidden="true"></span>
+                <span class="sr-only">Enable hover plus modifier key preview</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="trigger-row">
+            <div class="trigger-row-info">
+              <label for="contextMenuToggle" class="trigger-row-title">Right-Click Menu</label>
+              <span class="trigger-row-desc" id="contextMenuDesc">Peek link in context menu</span>
+            </div>
+            <div class="toggle-control">
+              <label class="switch" for="contextMenuToggle">
+                <input type="checkbox" id="contextMenuToggle" name="contextMenuEnabled" aria-describedby="contextMenuDesc" checked>
+                <span class="slider" aria-hidden="true"></span>
+                <span class="sr-only">Enable right-click context menu peek action</span>
+              </label>
+            </div>
+          </div>
         </section>
       </div>
     </main>

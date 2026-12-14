@@ -7,7 +7,8 @@
     "storage",
     "declarativeNetRequest",
     "clipboardWrite",
-    "browsingData"
+    "browsingData",
+    "contextMenus"
   ],
   "host_permissions": [
     "<all_urls>"

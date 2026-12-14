@@ -28,7 +28,13 @@ const FallbackStorage = {
     youtubeEmbedFallback: false,
     securityShieldEnabled: true,
     adBlockInPeek: true,
-    trustedSites: []
+    trustedSites: [],
+    triggerLongPress: true,
+    longPressDelayMs: 450,
+    triggerDragLink: true,
+    triggerHoverModifier: false,
+    contextMenuEnabled: true,
+    defaultDockMode: 'center'
   },
   normalizeModifierKey(key) {
     if (typeof key !== 'string') return 'shift';
@@ -86,6 +92,18 @@ const FallbackStorage = {
   },
   normalizeTrustedSites(sites) {
     return this.normalizeDisabledSites(sites);
+  },
+  normalizeDockMode(mode) {
+    if (typeof mode !== 'string') return 'center';
+    const clean = mode.trim().toLowerCase();
+    if (clean === 'right' || clean === 'left') return clean;
+    return 'center';
+  },
+  normalizeLongPressDelay(ms) {
+    if (ms === null || ms === undefined || ms === '') return 450;
+    const num = Number(ms);
+    if (!Number.isFinite(num)) return 450;
+    return Math.round(Math.max(250, Math.min(1000, num)));
   }
 };
 
@@ -159,6 +177,20 @@ function initPopup(win, chromeObj) {
     return FallbackStorage.normalizeTrustedSites(sites);
   }
 
+  function resolveNormalizeDockMode(mode) {
+    if (Storage && typeof Storage.normalizeDockMode === 'function') {
+      return Storage.normalizeDockMode(mode);
+    }
+    return FallbackStorage.normalizeDockMode(mode);
+  }
+
+  function resolveNormalizeLongPressDelay(ms) {
+    if (Storage && typeof Storage.normalizeLongPressDelay === 'function') {
+      return Storage.normalizeLongPressDelay(ms);
+    }
+    return FallbackStorage.normalizeLongPressDelay(ms);
+  }
+
   function detectIsMac() {
     const plat = targetWin?.navigator?.userAgentData?.platform ||
                  targetWin?.navigator?.platform ||
@@ -203,6 +235,18 @@ function initPopup(win, chromeObj) {
 
   let adBlockToggleEl = targetDoc.getElementById('adBlockInPeekToggle') ||
                         targetDoc.querySelector('input[name="adBlockInPeek"]');
+
+  let triggerLongPressToggleEl = targetDoc.getElementById('triggerLongPressToggle') ||
+                                 targetDoc.querySelector('input[name="triggerLongPress"]');
+
+  let triggerDragLinkToggleEl = targetDoc.getElementById('triggerDragLinkToggle') ||
+                                targetDoc.querySelector('input[name="triggerDragLink"]');
+
+  let triggerHoverModifierToggleEl = targetDoc.getElementById('triggerHoverModifierToggle') ||
+                                     targetDoc.querySelector('input[name="triggerHoverModifier"]');
+
+  let contextMenuToggleEl = targetDoc.getElementById('contextMenuToggle') ||
+                            targetDoc.querySelector('input[name="contextMenuEnabled"]');
 
   // In bare-DOM test environments (e.g. dom_simulator without HTML fixture), create missing elements
   if (!toggleEl && targetDoc.body) {
@@ -299,11 +343,13 @@ function initPopup(win, chromeObj) {
   const versionBadge = targetDoc.getElementById('versionBadge');
   const statusBadge = targetDoc.getElementById('statusBadge') || targetDoc.getElementById('status-badge') || targetDoc.querySelector('.status-pill');
   const sizeHint = targetDoc.getElementById('sizePresetHint');
+  const dockModeHint = targetDoc.getElementById('dockModeHint');
   const saveNotice = targetDoc.getElementById('saveStatus') || targetDoc.getElementById('save-indicator') || targetDoc.querySelector('.save-status');
   const resetDefaultsBtn = targetDoc.getElementById('resetDefaultsBtn');
   const openShortcutsBtn = targetDoc.getElementById('openShortcutsBtn');
   const modifierFieldset = targetDoc.getElementById('modifierFieldset');
   const sizeFieldset = targetDoc.getElementById('sizeFieldset');
+  const dockFieldset = targetDoc.getElementById('dockFieldset');
   const footerHintText = targetDoc.getElementById('footerHintText');
   const altKeyLabel = targetDoc.getElementById('altKeyLabel');
   const ctrlKeyLabel = targetDoc.getElementById('ctrlKeyLabel');
@@ -350,6 +396,11 @@ function initPopup(win, chromeObj) {
     return Array.from ? Array.from(list).filter(el => (el.getAttribute('type') || el.type || 'radio') === 'radio') : list;
   }
 
+  function getDockRadios() {
+    const list = targetDoc.querySelectorAll('input[name="defaultDockMode"]');
+    return Array.from ? Array.from(list).filter(el => (el.getAttribute('type') || el.type || 'radio') === 'radio') : list;
+  }
+
   /**
    * Theme management state & applicator (zero innerHTML, 3-way: dark | light | auto)
    */
@@ -357,6 +408,12 @@ function initPopup(win, chromeObj) {
   let disabledSites = [];
   let trustedSites = [];
   let currentSiteHost = '';
+  let currentDefaultDockMode = 'center';
+  let currentLongPressDelayMs = 450;
+  let currentTriggerLongPress = true;
+  let currentTriggerDragLink = true;
+  let currentTriggerHoverModifier = false;
+  let currentContextMenuEnabled = true;
 
   function getThemeLabel(theme) {
     if (theme === 'light') return 'Theme: Light — Switch to Auto';
@@ -446,6 +503,30 @@ function initPopup(win, chromeObj) {
     }
     adBlockToggleEl.checked = true;
   }
+  if (triggerLongPressToggleEl) {
+    if (!triggerLongPressToggleEl.type) {
+      triggerLongPressToggleEl.type = triggerLongPressToggleEl.getAttribute('type') || 'checkbox';
+    }
+    triggerLongPressToggleEl.checked = true;
+  }
+  if (triggerDragLinkToggleEl) {
+    if (!triggerDragLinkToggleEl.type) {
+      triggerDragLinkToggleEl.type = triggerDragLinkToggleEl.getAttribute('type') || 'checkbox';
+    }
+    triggerDragLinkToggleEl.checked = true;
+  }
+  if (triggerHoverModifierToggleEl) {
+    if (!triggerHoverModifierToggleEl.type) {
+      triggerHoverModifierToggleEl.type = triggerHoverModifierToggleEl.getAttribute('type') || 'checkbox';
+    }
+    triggerHoverModifierToggleEl.checked = false;
+  }
+  if (contextMenuToggleEl) {
+    if (!contextMenuToggleEl.type) {
+      contextMenuToggleEl.type = contextMenuToggleEl.getAttribute('type') || 'checkbox';
+    }
+    contextMenuToggleEl.checked = true;
+  }
   if (modifierSelect) {
     modifierSelect.value = 'shift';
   }
@@ -462,6 +543,11 @@ function initPopup(win, chromeObj) {
   const initialSizeRadios = getSizeRadios();
   for (const r of initialSizeRadios) {
     r.checked = (r.value === 'default');
+  }
+
+  const initialDockRadios = getDockRadios();
+  for (const r of initialDockRadios) {
+    r.checked = (r.value === 'center');
   }
 
   /**
@@ -497,6 +583,9 @@ function initPopup(win, chromeObj) {
     if (sizeFieldset) {
       sizeFieldset.disabled = !isEnabled;
     }
+    if (dockFieldset) {
+      dockFieldset.disabled = !isEnabled;
+    }
     if (youtubeEmbedToggleEl) {
       youtubeEmbedToggleEl.disabled = !isEnabled;
     }
@@ -505,6 +594,18 @@ function initPopup(win, chromeObj) {
     }
     if (adBlockToggleEl) {
       adBlockToggleEl.disabled = !isEnabled;
+    }
+    if (triggerLongPressToggleEl) {
+      triggerLongPressToggleEl.disabled = !isEnabled;
+    }
+    if (triggerDragLinkToggleEl) {
+      triggerDragLinkToggleEl.disabled = !isEnabled;
+    }
+    if (triggerHoverModifierToggleEl) {
+      triggerHoverModifierToggleEl.disabled = !isEnabled;
+    }
+    if (contextMenuToggleEl) {
+      contextMenuToggleEl.disabled = !isEnabled;
     }
   }
 
@@ -738,6 +839,28 @@ function initPopup(win, chromeObj) {
     }
   }
 
+  function updateDockHint(modeVal) {
+    if (!dockModeHint) return;
+    const cleanMode = resolveNormalizeDockMode(modeVal);
+    if (cleanMode === 'right') {
+      dockModeHint.textContent = 'Docked Right + Pinned';
+    } else if (cleanMode === 'left') {
+      dockModeHint.textContent = 'Docked Left + Pinned';
+    } else {
+      dockModeHint.textContent = 'Centered Overlay';
+    }
+  }
+
+  function syncDockRadios(val) {
+    const cleanMode = resolveNormalizeDockMode(val);
+    currentDefaultDockMode = cleanMode;
+    const radios = getDockRadios();
+    for (const r of radios) {
+      r.checked = (r.value === cleanMode);
+    }
+    updateDockHint(cleanMode);
+  }
+
   /**
    * Populates inputs with stored settings asynchronously.
    */
@@ -756,7 +879,9 @@ function initPopup(win, chromeObj) {
           area.get([
             'enabled', 'modifierKey', 'sizePreset', 'modalSize', 'growAnimation',
             'theme', 'disabledSites', 'youtubeEmbedFallback',
-            'securityShieldEnabled', 'adBlockInPeek', 'trustedSites'
+            'securityShieldEnabled', 'adBlockInPeek', 'trustedSites',
+            'triggerLongPress', 'longPressDelayMs', 'triggerDragLink',
+            'triggerHoverModifier', 'contextMenuEnabled', 'defaultDockMode'
           ], (res) => {
             resolve({ ...(Storage.DEFAULT_SETTINGS || FallbackStorage.DEFAULT_SETTINGS), ...(res || {}) });
           });
@@ -769,6 +894,12 @@ function initPopup(win, chromeObj) {
     const isYoutubeEmbed = Boolean(settings.youtubeEmbedFallback);
     const isSecurityShield = settings.securityShieldEnabled !== false;
     const isAdBlockInPeek = settings.adBlockInPeek !== false;
+    currentTriggerLongPress = settings.triggerLongPress !== false;
+    currentLongPressDelayMs = resolveNormalizeLongPressDelay(settings.longPressDelayMs);
+    currentTriggerDragLink = settings.triggerDragLink !== false;
+    currentTriggerHoverModifier = Boolean(settings.triggerHoverModifier);
+    currentContextMenuEnabled = settings.contextMenuEnabled !== false;
+    currentDefaultDockMode = resolveNormalizeDockMode(settings.defaultDockMode || 'center');
     const modKey = resolveNormalizeModifier(settings.modifierKey);
     const sizeVal = resolveNormalizeSize(settings.modalSize || settings.sizePreset);
     const themeVal = resolveNormalizeTheme(settings.theme || 'dark');
@@ -790,6 +921,18 @@ function initPopup(win, chromeObj) {
     if (adBlockToggleEl) {
       adBlockToggleEl.checked = isAdBlockInPeek;
     }
+    if (triggerLongPressToggleEl) {
+      triggerLongPressToggleEl.checked = currentTriggerLongPress;
+    }
+    if (triggerDragLinkToggleEl) {
+      triggerDragLinkToggleEl.checked = currentTriggerDragLink;
+    }
+    if (triggerHoverModifierToggleEl) {
+      triggerHoverModifierToggleEl.checked = currentTriggerHoverModifier;
+    }
+    if (contextMenuToggleEl) {
+      contextMenuToggleEl.checked = currentContextMenuEnabled;
+    }
     if (modifierSelect) {
       modifierSelect.value = modKey;
     }
@@ -799,6 +942,7 @@ function initPopup(win, chromeObj) {
 
     syncModifierRadios(modKey);
     syncSizeRadios(sizeVal);
+    syncDockRadios(currentDefaultDockMode);
     applyTheme(themeVal);
     updateVisualState(isEnabled);
     renderSiteControls();
@@ -817,6 +961,17 @@ function initPopup(win, chromeObj) {
     const isYoutubeEmbed = youtubeEmbedToggleEl ? Boolean(youtubeEmbedToggleEl.checked) : false;
     const isSecurityShield = securityShieldToggleEl ? Boolean(securityShieldToggleEl.checked) : true;
     const isAdBlockInPeek = adBlockToggleEl ? Boolean(adBlockToggleEl.checked) : true;
+    currentTriggerLongPress = triggerLongPressToggleEl ? Boolean(triggerLongPressToggleEl.checked) : currentTriggerLongPress;
+    currentTriggerDragLink = triggerDragLinkToggleEl ? Boolean(triggerDragLinkToggleEl.checked) : currentTriggerDragLink;
+    currentTriggerHoverModifier = triggerHoverModifierToggleEl ? Boolean(triggerHoverModifierToggleEl.checked) : currentTriggerHoverModifier;
+    currentContextMenuEnabled = contextMenuToggleEl ? Boolean(contextMenuToggleEl.checked) : currentContextMenuEnabled;
+    const dockRadios = getDockRadios();
+    for (const r of dockRadios) {
+      if (r.checked) {
+        currentDefaultDockMode = resolveNormalizeDockMode(r.value);
+        break;
+      }
+    }
     const modifierVal = modifierSelect ? resolveNormalizeModifier(modifierSelect.value) : 'shift';
     const sizeVal = sizeSelect ? resolveNormalizeSize(sizeSelect.value) : 'default';
     const themeVal = resolveNormalizeTheme(currentTheme);
@@ -836,12 +991,19 @@ function initPopup(win, chromeObj) {
       youtubeEmbedFallback: isYoutubeEmbed,
       securityShieldEnabled: isSecurityShield,
       adBlockInPeek: isAdBlockInPeek,
-      trustedSites: trustedVal
+      trustedSites: trustedVal,
+      triggerLongPress: currentTriggerLongPress,
+      longPressDelayMs: resolveNormalizeLongPressDelay(currentLongPressDelayMs),
+      triggerDragLink: currentTriggerDragLink,
+      triggerHoverModifier: currentTriggerHoverModifier,
+      contextMenuEnabled: currentContextMenuEnabled,
+      defaultDockMode: resolveNormalizeDockMode(currentDefaultDockMode)
     };
 
     // Keep radio pills synchronized
     syncModifierRadios(modifierVal);
     syncSizeRadios(sizeVal);
+    syncDockRadios(currentDefaultDockMode);
 
     updateVisualState(isEnabled);
     renderSiteControls();
@@ -949,6 +1111,30 @@ function initPopup(win, chromeObj) {
     });
   }
 
+  if (triggerLongPressToggleEl) {
+    triggerLongPressToggleEl.addEventListener('change', () => {
+      saveSettings();
+    });
+  }
+
+  if (triggerDragLinkToggleEl) {
+    triggerDragLinkToggleEl.addEventListener('change', () => {
+      saveSettings();
+    });
+  }
+
+  if (triggerHoverModifierToggleEl) {
+    triggerHoverModifierToggleEl.addEventListener('change', () => {
+      saveSettings();
+    });
+  }
+
+  if (contextMenuToggleEl) {
+    contextMenuToggleEl.addEventListener('change', () => {
+      saveSettings();
+    });
+  }
+
   if (tabBtnPeek) {
     tabBtnPeek.addEventListener('click', () => switchTab('peek'));
   }
@@ -997,6 +1183,17 @@ function initPopup(win, chromeObj) {
     });
   }
 
+  // Bind change listeners to dock layout radio pills
+  const dRadios = getDockRadios();
+  for (const r of dRadios) {
+    r.addEventListener('change', () => {
+      if (r.checked) {
+        syncDockRadios(r.value);
+        saveSettings();
+      }
+    });
+  }
+
   // Reset to Defaults button
   if (resetDefaultsBtn) {
     resetDefaultsBtn.addEventListener('click', () => {
@@ -1005,12 +1202,23 @@ function initPopup(win, chromeObj) {
       if (youtubeEmbedToggleEl) youtubeEmbedToggleEl.checked = false;
       if (securityShieldToggleEl) securityShieldToggleEl.checked = true;
       if (adBlockToggleEl) adBlockToggleEl.checked = true;
+      if (triggerLongPressToggleEl) triggerLongPressToggleEl.checked = true;
+      if (triggerDragLinkToggleEl) triggerDragLinkToggleEl.checked = true;
+      if (triggerHoverModifierToggleEl) triggerHoverModifierToggleEl.checked = false;
+      if (contextMenuToggleEl) contextMenuToggleEl.checked = true;
+      currentTriggerLongPress = true;
+      currentLongPressDelayMs = 450;
+      currentTriggerDragLink = true;
+      currentTriggerHoverModifier = false;
+      currentContextMenuEnabled = true;
+      currentDefaultDockMode = 'center';
       if (modifierSelect) modifierSelect.value = 'shift';
       if (sizeSelect) sizeSelect.value = 'default';
       disabledSites = [];
       trustedSites = [];
       syncModifierRadios('shift');
       syncSizeRadios('default');
+      syncDockRadios('center');
       applyTheme('dark');
       renderSiteControls();
       renderTrustedSites();
@@ -1038,12 +1246,17 @@ function initPopup(win, chromeObj) {
     youtubeEmbedToggleEl,
     securityShieldToggleEl,
     adBlockToggleEl,
+    triggerLongPressToggleEl,
+    triggerDragLinkToggleEl,
+    triggerHoverModifierToggleEl,
+    contextMenuToggleEl,
     modifierSelect,
     sizeSelect,
     themeToggleBtn,
     siteToggleBtn,
     applyTheme,
     getTheme: () => currentTheme,
+    getDockMode: () => currentDefaultDockMode,
     toggleSitePause,
     getDisabledSites: () => [...disabledSites],
     getTrustedSites: () => [...trustedSites],
